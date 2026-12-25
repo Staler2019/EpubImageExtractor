@@ -46,6 +46,8 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+
+        ApkInstallerChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
