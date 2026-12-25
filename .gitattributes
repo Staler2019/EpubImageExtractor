@@ -1,0 +1,5 @@
+# docs/ledger/INDEX.md is append-only: each round appends one line via `memory.py ledger-round`.
+# Parallel branches that each append a line would conflict on the shared end of the file,
+# so the union driver is scoped to this one path only. A union merge on a prose file would
+# silently keep both sides of a same-line edit, so no other path gets a merge driver.
+docs/ledger/INDEX.md merge=union
