@@ -26,15 +26,48 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = 35 // Set to Android 15 (API level 35)
-        versionCode = flutter.versionCode
+        // versionCode is derived from versionName (pubspec `X.Y.Z`) so every
+        // release is strictly larger than the previous one: major*10000 + minor*100 + patch.
+        val semver = Regex("""^(\d+)\.(\d+)\.(\d+)$""").matchEntire(flutter.versionName)
+            ?: throw GradleException("versionName must be X.Y.Z, got '${flutter.versionName}'")
+        val (major, minor, patch) = semver.destructured.toList().map { it.toInt() }
+        if (minor >= 100 || patch >= 100) {
+            throw GradleException("minor and patch must be < 100, got '${flutter.versionName}'")
+        }
+        versionCode = major * 10000 + minor * 100 + patch
         versionName = flutter.versionName
+    }
+
+    // Release signing comes from env vars only (never from files in the repo).
+    val signingEnv = listOf(
+        "ANDROID_KEYSTORE_PATH",
+        "ANDROID_KEYSTORE_PASSWORD",
+        "ANDROID_KEY_ALIAS",
+        "ANDROID_KEY_PASSWORD",
+    ).associateWith { System.getenv(it) }
+    val hasReleaseSigning = signingEnv.values.all { !it.isNullOrEmpty() }
+
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(signingEnv.getValue("ANDROID_KEYSTORE_PATH")!!)
+                storePassword = signingEnv.getValue("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = signingEnv.getValue("ANDROID_KEY_ALIAS")
+                keyPassword = signingEnv.getValue("ANDROID_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else if (System.getenv("CI") == "true") {
+                throw GradleException("Release signing env missing")
+            } else {
+                // Local `flutter run --release` keeps working with the debug key.
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

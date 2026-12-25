@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'providers/theme_provider.dart';
+import 'providers/update_providers.dart';
 import 'screens/home_screen.dart';
 import 'services/file_open_channel.dart';
 
@@ -16,8 +18,13 @@ Future<void> main() async {
   await setupFileOpenChannel();
   await _cleanAppCache();
   runApp(
-    const ProviderScope(
-      child: MyApp(),
+    ProviderScope(
+      // Debug-only E2E feed: `--dart-define=UPDATE_FEED_URL=...`.
+      overrides: feedOverrides(
+        const String.fromEnvironment('UPDATE_FEED_URL'),
+        releaseMode: kReleaseMode,
+      ),
+      child: const MyApp(),
     ),
   );
 }
