@@ -24,6 +24,11 @@ typedef FixtureImage = ({String mediaType, List<int> bytes});
 /// `<meta name="cover" content="..."/>` marker in the OPF metadata. That is what
 /// makes `epub_parser` go looking for a cover, so it is required to reproduce
 /// books whose cover is a format the parser does not classify as an image.
+///
+/// Pass [includeNav] as `false` to leave the `properties="nav"` document out of
+/// both the manifest and the archive. That reproduces real-world EPUB 3 books
+/// that ship only an NCX (or no table of contents at all), which `epub_parser`
+/// refuses to open.
 Uint8List buildEpubBytes({
   String version = '3.0',
   String? title = 'Fixture Book',
@@ -31,6 +36,7 @@ Uint8List buildEpubBytes({
   Map<String, FixtureImage> images = const {},
   Map<String, String> extraManifestEntries = const {},
   String? coverImageHref,
+  bool includeNav = true,
 }) {
   const opfDir = 'OEBPS';
 
@@ -61,27 +67,39 @@ Uint8List buildEpubBytes({
   }
   if (coverImageHref != null) {
     metadata.writeln(
-        '    <meta name="cover" content="${imageIds[coverImageHref]}"/>');
+      '    <meta name="cover" content="${imageIds[coverImageHref]}"/>',
+    );
   }
 
-  final manifest = StringBuffer()
-    ..writeln('    <item id="nav" href="nav.xhtml" '
-        'media-type="application/xhtml+xml" properties="nav"/>')
-    ..writeln('    <item id="page1" href="page1.xhtml" '
-        'media-type="application/xhtml+xml"/>');
+  final manifest = StringBuffer();
+  if (includeNav) {
+    manifest.writeln(
+      '    <item id="nav" href="nav.xhtml" '
+      'media-type="application/xhtml+xml" properties="nav"/>',
+    );
+  }
+  manifest.writeln(
+    '    <item id="page1" href="page1.xhtml" '
+    'media-type="application/xhtml+xml"/>',
+  );
 
   images.forEach((href, image) {
-    manifest.writeln('    <item id="${imageIds[href]}" '
-        'href="${_escape(href)}" media-type="${_escape(image.mediaType)}"/>');
+    manifest.writeln(
+      '    <item id="${imageIds[href]}" '
+      'href="${_escape(href)}" media-type="${_escape(image.mediaType)}"/>',
+    );
   });
 
   var extraIndex = 0;
   extraManifestEntries.forEach((href, mediaType) {
-    manifest.writeln('    <item id="extra${extraIndex++}" '
-        'href="${_escape(href)}" media-type="${_escape(mediaType)}"/>');
+    manifest.writeln(
+      '    <item id="extra${extraIndex++}" '
+      'href="${_escape(href)}" media-type="${_escape(mediaType)}"/>',
+    );
   });
 
-  final opf = '''
+  final opf =
+      '''
 <?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="$version" unique-identifier="pub-id">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
@@ -94,7 +112,8 @@ $manifest  </manifest>
 </package>
 ''';
 
-  const containerXml = '''
+  const containerXml =
+      '''
 <?xml version="1.0" encoding="UTF-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
   <rootfiles>
@@ -127,8 +146,10 @@ $manifest  </manifest>
     ..addFile(_textFile('mimetype', 'application/epub+zip'))
     ..addFile(_textFile('META-INF/container.xml', containerXml))
     ..addFile(_textFile('$opfDir/content.opf', opf))
-    ..addFile(_textFile('$opfDir/nav.xhtml', navXhtml))
     ..addFile(_textFile('$opfDir/page1.xhtml', pageXhtml));
+  if (includeNav) {
+    archive.addFile(_textFile('$opfDir/nav.xhtml', navXhtml));
+  }
 
   images.forEach((href, image) {
     archive.addFile(
