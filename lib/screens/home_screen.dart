@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -6,10 +7,12 @@ import '../models/book_model.dart';
 import '../models/extraction_result.dart';
 import '../providers/epub_providers.dart';
 import '../providers/theme_provider.dart';
+import '../providers/update_providers.dart';
 import '../services/file_open_channel.dart';
 import '../utils/responsive.dart';
 import '../widgets/extraction_status_widget.dart';
 import '../widgets/image_grid.dart';
+import '../widgets/update_prompt.dart';
 
 /// The main screen of the application
 class HomeScreen extends HookConsumerWidget {
@@ -37,6 +40,12 @@ class HomeScreen extends HookConsumerWidget {
       final subscription = epubFileOpenStream.listen(
         (path) => ref.read(epubProvider.notifier).openFromPath(path),
       );
+      // One update check per launch; the updater only exists on Android.
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        Future.microtask(
+          () => ref.read(updateProvider.notifier).checkForUpdate(),
+        );
+      }
       return subscription.cancel;
     }, const []);
 
@@ -45,18 +54,26 @@ class HomeScreen extends HookConsumerWidget {
     final extractionState = epubState.extraction;
     final isSaving = epubState.isSaving;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('EPUB Image Extractor'),
-        actions: const [_ThemeModeButton()],
+    return UpdatePrompt(
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('EPUB Image Extractor'),
+          actions: const [_ThemeModeButton()],
+        ),
+        body: Responsive.hasSidebar(context)
+            ? _buildSidebarBody(
+                context,
+                ref,
+                selectedEpub,
+                extractionState,
+                isSaving,
+              )
+            : _PhoneBody(
+                selectedEpub: selectedEpub,
+                extractionState: extractionState,
+                isSaving: isSaving,
+              ),
       ),
-      body: Responsive.hasSidebar(context)
-          ? _buildSidebarBody(context, ref, selectedEpub, extractionState, isSaving)
-          : _PhoneBody(
-              selectedEpub: selectedEpub,
-              extractionState: extractionState,
-              isSaving: isSaving,
-            ),
     );
   }
 
@@ -73,7 +90,9 @@ class HomeScreen extends HookConsumerWidget {
   ) {
     final sidebarWidth = Responsive.sidebarWidth(context);
     final padding = Responsive.contentPadding(context);
-    final images = extractionState?.isSuccess == true ? extractionState?.images : null;
+    final images = extractionState?.isSuccess == true
+        ? extractionState?.images
+        : null;
     final colorScheme = Theme.of(context).colorScheme;
 
     return Row(
@@ -93,19 +112,33 @@ class HomeScreen extends HookConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildBookInfoSection(context, ref, selectedEpub, isPhone: false),
+                        _buildBookInfoSection(
+                          context,
+                          ref,
+                          selectedEpub,
+                          isPhone: false,
+                        ),
                         if (extractionState != null || isSaving) ...[
                           const SizedBox(height: 16),
                           ExtractionStatusWidget(
-                            extractionState: extractionState ??
-                                ExtractionResult.inProgress(message: 'Saving images...'),
-                            isExtracting: extractionState?.isInProgress ?? false,
+                            extractionState:
+                                extractionState ??
+                                ExtractionResult.inProgress(
+                                  message: 'Saving images...',
+                                ),
+                            isExtracting:
+                                extractionState?.isInProgress ?? false,
                             isSaving: isSaving,
                           ),
                         ],
                         if (selectedEpub != null) ...[
                           const SizedBox(height: 16),
-                          _buildSidebarActionButtons(context, ref, selectedEpub, extractionState),
+                          _buildSidebarActionButtons(
+                            context,
+                            ref,
+                            selectedEpub,
+                            extractionState,
+                          ),
                         ],
                       ],
                     ),
@@ -116,11 +149,13 @@ class HomeScreen extends HookConsumerWidget {
           ),
         ),
         // Vertical divider
-        VerticalDivider(width: 1, thickness: 1, color: colorScheme.outlineVariant),
-        // Content area
-        Expanded(
-          child: _buildContentArea(context, ref, images, padding),
+        VerticalDivider(
+          width: 1,
+          thickness: 1,
+          color: colorScheme.outlineVariant,
         ),
+        // Content area
+        Expanded(child: _buildContentArea(context, ref, images, padding)),
       ],
     );
   }
@@ -132,7 +167,8 @@ class HomeScreen extends HookConsumerWidget {
     ExtractionResult? extractionState,
   ) {
     final canExtract = extractionState == null || !extractionState.isInProgress;
-    final canSave = extractionState?.isSuccess == true &&
+    final canSave =
+        extractionState?.isSuccess == true &&
         extractionState?.images != null &&
         extractionState!.images!.isNotEmpty;
 
@@ -170,17 +206,27 @@ class HomeScreen extends HookConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(padding.left, padding.top, padding.right, 8),
+          padding: EdgeInsets.fromLTRB(
+            padding.left,
+            padding.top,
+            padding.right,
+            8,
+          ),
           child: Text(
             '${images.length} image${images.length == 1 ? '' : 's'} found',
             style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
         Expanded(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, padding.bottom),
+            padding: EdgeInsets.fromLTRB(
+              padding.left,
+              0,
+              padding.right,
+              padding.bottom,
+            ),
             child: ImageGrid(
               images: images,
               crossAxisCount: Responsive.gridColumns(context),
@@ -208,15 +254,15 @@ class HomeScreen extends HookConsumerWidget {
           Text(
             'No images extracted yet',
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
+              color: colorScheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
             'Select an EPUB and tap Extract Images',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                ),
+              color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+            ),
           ),
         ],
       ),
@@ -279,14 +325,16 @@ class HomeScreen extends HookConsumerWidget {
         Icon(
           Icons.menu_book_outlined,
           size: 48,
-          color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+          color: Theme.of(
+            context,
+          ).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
         ),
         const SizedBox(height: 12),
         Text(
           'Select an EPUB file to extract images',
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 16),
@@ -314,7 +362,10 @@ class HomeScreen extends HookConsumerWidget {
             children: [
               Text(
                 'Title: ${epubBook.title}',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               if (epubBook.author != null)
                 Text(
@@ -331,7 +382,10 @@ class HomeScreen extends HookConsumerWidget {
                     onPressed: onSelectAnother,
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                     ),
                   ),
                 ),
@@ -355,7 +409,9 @@ class HomeScreen extends HookConsumerWidget {
             Expanded(
               child: Text(
                 epubBook.title,
-                style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                style: textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -366,7 +422,9 @@ class HomeScreen extends HookConsumerWidget {
           const SizedBox(height: 6),
           Text(
             epubBook.author!,
-            style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+            style: textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -408,7 +466,6 @@ class HomeScreen extends HookConsumerWidget {
   }
 }
 
-
 /// Phone layout — a stacked single column whose book-info header collapses to a
 /// single line while the user scrolls through the image grid.
 ///
@@ -428,8 +485,9 @@ class _PhoneBody extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final images =
-        extractionState?.isSuccess == true ? extractionState?.images : null;
+    final images = extractionState?.isSuccess == true
+        ? extractionState?.images
+        : null;
     final padding = Responsive.contentPadding(context);
     final isCollapsed = useState(false);
 
@@ -495,7 +553,8 @@ class _PhoneBody extends HookConsumerWidget {
         const SizedBox(height: 8),
         if (extractionState != null || isSaving)
           ExtractionStatusWidget(
-            extractionState: extractionState ??
+            extractionState:
+                extractionState ??
                 ExtractionResult.inProgress(message: 'Saving images...'),
             isExtracting: extractionState?.isInProgress ?? false,
             isSaving: isSaving,
@@ -523,10 +582,9 @@ class _PhoneBody extends HookConsumerWidget {
           Expanded(
             child: Text(
               epubBook.title,
-              style: Theme.of(context)
-                  .textTheme
-                  .titleSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
+              style: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -543,8 +601,9 @@ class _PhoneBody extends HookConsumerWidget {
             icon: const Icon(Icons.save_alt),
             tooltip: 'Save All Images',
             visualDensity: VisualDensity.compact,
-            onPressed:
-                _canSave ? () => HomeScreen._onSaveAll(context, ref) : null,
+            onPressed: _canSave
+                ? () => HomeScreen._onSaveAll(context, ref)
+                : null,
           ),
         ],
       ),
@@ -569,8 +628,9 @@ class _PhoneBody extends HookConsumerWidget {
           child: ElevatedButton.icon(
             icon: const Icon(Icons.save_alt),
             label: const Text('Save All Images'),
-            onPressed:
-                _canSave ? () => HomeScreen._onSaveAll(context, ref) : null,
+            onPressed: _canSave
+                ? () => HomeScreen._onSaveAll(context, ref)
+                : null,
           ),
         ),
       ],
@@ -595,7 +655,8 @@ class _ThemeModeButton extends ConsumerWidget {
     return PopupMenuButton<ThemeMode>(
       icon: Icon(_iconFor(themeMode)),
       tooltip: 'Theme',
-      onSelected: (mode) => ref.read(themeModeProvider.notifier).setThemeMode(mode),
+      onSelected: (mode) =>
+          ref.read(themeModeProvider.notifier).setThemeMode(mode),
       itemBuilder: (_) => const [
         PopupMenuItem(
           value: ThemeMode.light,
@@ -614,10 +675,10 @@ class _ThemeModeButton extends ConsumerWidget {
   }
 
   IconData _iconFor(ThemeMode mode) => switch (mode) {
-        ThemeMode.light => Icons.light_mode,
-        ThemeMode.dark => Icons.dark_mode,
-        ThemeMode.system => Icons.brightness_auto,
-      };
+    ThemeMode.light => Icons.light_mode,
+    ThemeMode.dark => Icons.dark_mode,
+    ThemeMode.system => Icons.brightness_auto,
+  };
 }
 
 class _ThemeOption extends StatelessWidget {
@@ -629,11 +690,7 @@ class _ThemeOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      children: [
-        Icon(icon, size: 18),
-        const SizedBox(width: 12),
-        Text(label),
-      ],
+      children: [Icon(icon, size: 18), const SizedBox(width: 12), Text(label)],
     );
   }
 }
