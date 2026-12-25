@@ -1,7 +1,20 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:epub_parser/epub_parser.dart' as epub;
+// epub_parser exports none of the readers below. They are imported directly so
+// the book can be opened without its navigation document; see _openBookRef.
+// ignore: implementation_imports
+import 'package:epub_parser/src/entities/epub_schema.dart';
+// ignore: implementation_imports
+import 'package:epub_parser/src/readers/content_reader.dart';
+// ignore: implementation_imports
+import 'package:epub_parser/src/readers/package_reader.dart';
+// ignore: implementation_imports
+import 'package:epub_parser/src/readers/root_file_path_reader.dart';
+// ignore: implementation_imports
+import 'package:epub_parser/src/utils/zip_path_utils.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
@@ -16,13 +29,13 @@ class EpubRepository {
 
   /// Parses an EPUB from a file path and extracts its metadata.
   ///
-  /// Uses [epub.EpubReader.openBook] rather than `readBook()` — see
-  /// [extractImages] for why. Only the schema is needed here anyway.
+  /// Opens the book with [_openBookRef] rather than `readBook()` — see
+  /// [extractImages] for why. Only the package metadata is needed here anyway.
   /// Bytes are read transiently and eligible for GC after the call returns.
   Future<BookModel> parseEpub(String filePath, String fileName) async {
     try {
       final bytes = await File(filePath).readAsBytes();
-      final bookRef = await epub.EpubReader.openBook(bytes);
+      final bookRef = await _openBookRef(bytes);
       final title =
           normalizeMetadata(bookRef.Title) ??
           path.basenameWithoutExtension(fileName);
@@ -36,18 +49,18 @@ class EpubRepository {
 
   /// Extracts images from an EPUB file at [filePath].
   ///
-  /// Deliberately uses [epub.EpubReader.openBook] instead of `readBook()`.
+  /// Deliberately uses [_openBookRef] instead of `readBook()`.
   /// `readBook()` always resolves the cover image and the chapter tree, and
   /// throws when either points at something it cannot classify — so a webp
   /// cover made the whole book unopenable even though every image was intact.
-  /// `openBook()` reads only the schema and leaves the content as lazy refs,
-  /// so nothing beyond the images this app actually wants is ever touched.
+  /// [_openBookRef] reads only the package document and leaves the content as
+  /// lazy refs, so nothing beyond the images this app wants is ever touched.
   ///
   /// Bytes are read transiently and eligible for GC once parsing completes.
   Future<ExtractionResult> extractImages(String filePath) async {
     try {
       final bytes = await File(filePath).readAsBytes();
-      final bookRef = await epub.EpubReader.openBook(bytes);
+      final bookRef = await _openBookRef(bytes);
 
       final title = normalizeMetadata(bookRef.Title) ?? 'Unknown';
 
@@ -221,6 +234,36 @@ class EpubRepository {
         return 'application/octet-stream';
     }
   }
+}
+
+/// Opens an EPUB the way [epub.EpubReader.openBook] does, minus the navigation.
+///
+/// `openBook()` always parses the table of contents, and for an EPUB 3 package
+/// it throws unless the manifest has a `properties="nav"` item — so books that
+/// ship only an NCX could not be opened at all. This app never reads the table
+/// of contents, so [EpubSchema.Navigation] is left null. Everything else is the
+/// same sequence of epub_parser readers that `openBook()` itself runs.
+Future<epub.EpubBookRef> _openBookRef(Uint8List bytes) async {
+  final archive = ZipDecoder().decodeBytes(bytes);
+
+  final rootFilePath = await RootFilePathReader.getRootFilePath(archive);
+  if (rootFilePath == null) {
+    throw Exception('EPUB parsing error: root file path not found.');
+  }
+  final package = await PackageReader.readPackage(archive, rootFilePath);
+
+  final bookRef = epub.EpubBookRef(archive)
+    ..Schema = (EpubSchema()
+      ..ContentDirectoryPath = ZipPathUtils.getDirectoryPath(rootFilePath)
+      ..Package = package);
+
+  final metadata = package.Metadata!;
+  bookRef
+    ..Title = metadata.Titles!.firstOrNull ?? ''
+    ..AuthorList = metadata.Creators!.map((creator) => creator.Creator).toList()
+    ..Author = bookRef.AuthorList!.join(', ')
+    ..Content = ContentReader.parseContentMap(bookRef);
+  return bookRef;
 }
 
 /// Image extensions that epub_parser does not classify as images.
