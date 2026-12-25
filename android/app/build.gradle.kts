@@ -26,7 +26,15 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = 35 // Set to Android 15 (API level 35)
-        versionCode = flutter.versionCode
+        // versionCode is derived from versionName (pubspec `X.Y.Z`) so every
+        // release is strictly larger than the previous one: major*10000 + minor*100 + patch.
+        val semver = Regex("""^(\d+)\.(\d+)\.(\d+)$""").matchEntire(flutter.versionName)
+            ?: throw GradleException("versionName must be X.Y.Z, got '${flutter.versionName}'")
+        val (major, minor, patch) = semver.destructured.toList().map { it.toInt() }
+        if (minor >= 100 || patch >= 100) {
+            throw GradleException("minor and patch must be < 100, got '${flutter.versionName}'")
+        }
+        versionCode = major * 10000 + minor * 100 + patch
         versionName = flutter.versionName
     }
 
