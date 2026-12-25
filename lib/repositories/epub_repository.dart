@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:epub_parser/epub_parser.dart' as epub;
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -16,13 +18,13 @@ class EpubRepository {
 
   /// Parses an EPUB from a file path and extracts its metadata.
   ///
-  /// Uses [epub.EpubReader.openBook] rather than `readBook()` — see
+  /// Uses [_openBookRef] rather than `readBook()` — see
   /// [extractImages] for why. Only the schema is needed here anyway.
   /// Bytes are read transiently and eligible for GC after the call returns.
   Future<BookModel> parseEpub(String filePath, String fileName) async {
     try {
       final bytes = await File(filePath).readAsBytes();
-      final bookRef = await epub.EpubReader.openBook(bytes);
+      final bookRef = await _openBookRef(bytes);
       final title =
           normalizeMetadata(bookRef.Title) ??
           path.basenameWithoutExtension(fileName);
@@ -36,7 +38,7 @@ class EpubRepository {
 
   /// Extracts images from an EPUB file at [filePath].
   ///
-  /// Deliberately uses [epub.EpubReader.openBook] instead of `readBook()`.
+  /// Deliberately uses [_openBookRef] instead of `readBook()`.
   /// `readBook()` always resolves the cover image and the chapter tree, and
   /// throws when either points at something it cannot classify — so a webp
   /// cover made the whole book unopenable even though every image was intact.
@@ -47,7 +49,7 @@ class EpubRepository {
   Future<ExtractionResult> extractImages(String filePath) async {
     try {
       final bytes = await File(filePath).readAsBytes();
-      final bookRef = await epub.EpubReader.openBook(bytes);
+      final bookRef = await _openBookRef(bytes);
 
       final title = normalizeMetadata(bookRef.Title) ?? 'Unknown';
 
@@ -222,6 +224,81 @@ class EpubRepository {
     }
   }
 }
+
+/// Opens [bytes] with [epub.EpubReader.openBook], retrying once with an empty
+/// nav document added when the first attempt fails.
+///
+/// `openBook()` always parses the table of contents, and for an EPUB 3 package
+/// it throws unless the manifest has a `properties="nav"` item — so books that
+/// ship only an NCX, or no table of contents at all, could not be opened even
+/// though this app never reads it. The retry only patches an in-memory copy;
+/// the file on disk is never touched. If the retry fails too, the original
+/// error is rethrown so unrelated problems keep their own message.
+Future<epub.EpubBookRef> _openBookRef(Uint8List bytes) async {
+  try {
+    return await epub.EpubReader.openBook(bytes);
+  } catch (error, stackTrace) {
+    final patched = _withEmptyNav(bytes);
+    if (patched == null) Error.throwWithStackTrace(error, stackTrace);
+    try {
+      return await epub.EpubReader.openBook(patched);
+    } catch (_) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+}
+
+/// Returns a copy of the EPUB in [bytes] whose package document declares an
+/// added, empty nav document, or `null` when the package document cannot be
+/// located.
+List<int>? _withEmptyNav(Uint8List bytes) {
+  final archive = ZipDecoder().decodeBytes(bytes);
+
+  final container = archive.findFile('META-INF/container.xml');
+  if (container == null) return null;
+  final opfPath = RegExp(
+    r'''full-path\s*=\s*["']([^"']+)["']''',
+  ).firstMatch(utf8.decode(container.content as List<int>))?.group(1);
+  if (opfPath == null) return null;
+  final opfFile = archive.findFile(opfPath);
+  if (opfFile == null) return null;
+
+  final opf = utf8.decode(opfFile.content as List<int>);
+  final manifestEnd = RegExp(r'</(\w+:)?manifest\s*>').firstMatch(opf);
+  if (manifestEnd == null) return null;
+  final prefix = manifestEnd.group(1) ?? '';
+  final patchedOpf = opf.replaceRange(
+    manifestEnd.start,
+    manifestEnd.start,
+    '<${prefix}item id="$_addedNavId" href="$_addedNavFileName" '
+    'media-type="application/xhtml+xml" properties="nav"/>',
+  );
+
+  final opfDir = opfPath.contains('/')
+      ? opfPath.substring(0, opfPath.lastIndexOf('/') + 1)
+      : '';
+  final patched = Archive();
+  for (final file in archive.files) {
+    patched.addFile(
+      file.name == opfPath ? _utf8File(file.name, patchedOpf) : file,
+    );
+  }
+  patched.addFile(_utf8File('$opfDir$_addedNavFileName', _emptyNavXhtml));
+  return ZipEncoder().encode(patched);
+}
+
+ArchiveFile _utf8File(String name, String content) {
+  final bytes = utf8.encode(content);
+  return ArchiveFile(name, bytes.length, bytes);
+}
+
+const _addedNavId = 'epub-image-extractor-nav';
+const _addedNavFileName = 'epub-image-extractor-nav.xhtml';
+const _emptyNavXhtml =
+    '<?xml version="1.0" encoding="utf-8"?>'
+    '<html xmlns="http://www.w3.org/1999/xhtml">'
+    '<head><title>Contents</title></head>'
+    '<body><nav><ol></ol></nav></body></html>';
 
 /// Image extensions that epub_parser does not classify as images.
 ///
