@@ -225,6 +225,7 @@ class EpubRepository {
   }
 }
 
+// ruling: docs/records/2026-12-25-epub-parser-public-api-only.md
 /// Opens [bytes] with [epub.EpubReader.openBook], retrying once with an empty
 /// nav document added when the first attempt fails.
 ///

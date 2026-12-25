@@ -81,6 +81,8 @@ lib/
 
 - **L0 ceiling**: 8,000 characters — CLAUDE.md plus its `@` imports.
 - Rulings and bugs: [docs/records/](docs/records/). Round narratives: [docs/ledger/](docs/ledger/), one line each in `docs/ledger/INDEX.md`. Both STAR; neither is auto-loaded.
-- Distilled rules a session needs before it starts: `docs/rules/<category>.md`, four fields each.
+- Distilled rules a session needs before it starts: `docs/rules/<category>.md`, `@`-imported below, four fields each.
 - Format and the reasons for it: [docs/decision-records.md](docs/decision-records.md). Check pins with `python3 scripts/check-rule-pins.py`.
 - Code and the user's current judgment win over any record. Do not put round-shaped text in this file.
+
+@docs/rules/epub-parsing.md
