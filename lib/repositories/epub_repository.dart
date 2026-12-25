@@ -23,15 +23,12 @@ class EpubRepository {
     try {
       final bytes = await File(filePath).readAsBytes();
       final bookRef = await epub.EpubReader.openBook(bytes);
-      final title = normalizeMetadata(bookRef.Title) ??
+      final title =
+          normalizeMetadata(bookRef.Title) ??
           path.basenameWithoutExtension(fileName);
       final author = normalizeMetadata(bookRef.Author);
 
-      return BookModel(
-        title: title,
-        author: author,
-        filePath: filePath,
-      );
+      return BookModel(title: title, author: author, filePath: filePath);
     } catch (e) {
       throw Exception('Failed to parse EPUB file: $e');
     }
@@ -77,8 +74,9 @@ class EpubRepository {
       if (allFiles != null) {
         for (final entry in allFiles.entries) {
           if (classifiedImages?.containsKey(entry.key) ?? false) continue;
-          if (!_unclassifiedImageExtensions
-              .contains(path.extension(entry.key).toLowerCase())) {
+          if (!_unclassifiedImageExtensions.contains(
+            path.extension(entry.key).toLowerCase(),
+          )) {
             continue;
           }
           images.add(
@@ -92,63 +90,70 @@ class EpubRepository {
         message: 'Successfully extracted ${images.length} images from $title',
       );
     } catch (e) {
-      return ExtractionResult.failure(
-        message: 'Failed to extract images: $e',
-      );
+      return ExtractionResult.failure(message: 'Failed to extract images: $e');
     }
   }
 
   /// Saves extracted images to the device
   /// If [customDirectoryPath] is provided, images will be saved to that directory
   /// Otherwise, they will be saved to the application documents directory
-  Future<ExtractionResult> saveImages(List<BookImage> images, String bookTitle, {String? customDirectoryPath}) async {
+  Future<ExtractionResult> saveImages(
+    List<BookImage> images,
+    String bookTitle, {
+    String? customDirectoryPath,
+  }) async {
     try {
       // Create a directory for the book
       // Sanitize the title to create a valid directory name while preserving non-ASCII characters
       final sanitizedTitle = bookTitle
-          .replaceAll(RegExp(r'[\\/:*?"<>|]+'), '_') // Replace only invalid file system characters
+          .replaceAll(
+            RegExp(r'[\\/:*?"<>|]+'),
+            '_',
+          ) // Replace only invalid file system characters
           .trim();
-          // .replaceAll(RegExp(r'\s+'), '_');           // Replace spaces with underscores
-    
+      // .replaceAll(RegExp(r'\s+'), '_');           // Replace spaces with underscores
+
       // If the sanitized title is empty or still problematic, use a default name
       final dirName = sanitizedTitle.isEmpty ? 'Untitled_Book' : sanitizedTitle;
-    
+
       Directory outputDir;
-    
+
       if (customDirectoryPath != null) {
         // Use the custom directory path if provided
         outputDir = Directory(path.join(customDirectoryPath, dirName));
       } else {
         // Otherwise use the default application documents directory
         final documentsDir = await getApplicationDocumentsDirectory();
-      
+
         // Create the base directory first
         final baseDir = Directory(path.join(documentsDir.path, 'EpubImages'));
         if (!await baseDir.exists()) {
           await baseDir.create(recursive: true);
         }
-      
+
         outputDir = Directory(path.join(baseDir.path, dirName));
       }
-    
+
       // Create the output directory if it doesn't exist
       if (!await outputDir.exists()) {
         await outputDir.create(recursive: true);
       }
-    
+
       return await _saveImagesToDirectory(images, outputDir);
     } catch (e) {
-      return ExtractionResult.failure(
-        message: 'Failed to save images: $e',
-      );
+      return ExtractionResult.failure(message: 'Failed to save images: $e');
     }
   }
-  
+
   /// Helper method to save images to a directory
-  Future<ExtractionResult> _saveImagesToDirectory(List<BookImage> images, Directory outputDir) async {
+  Future<ExtractionResult> _saveImagesToDirectory(
+    List<BookImage> images,
+    Directory outputDir,
+  ) async {
     try {
       final filePathToData = {
-        for (final image in images) path.join(outputDir.path, image.name): image.data,
+        for (final image in images)
+          path.join(outputDir.path, image.name): image.data,
       };
       await saveImageFiles(filePathToData);
 
@@ -163,7 +168,7 @@ class EpubRepository {
       );
     }
   }
-  
+
   /// Saves a single [image] to [directoryPath], creating the directory if needed.
   /// Returns the full path of the saved file.
   Future<String> saveImage(BookImage image, String directoryPath) async {
