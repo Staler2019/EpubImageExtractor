@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -93,6 +94,70 @@ Future<void> _dragDown(WidgetTester tester, double dy) async {
   await tester.pump(const Duration(milliseconds: 300));
   await g.up();
   await tester.pumpAndSettle();
+}
+
+List<BookImage> _manyImages(int n) => [
+  for (var i = 1; i <= n; i++)
+    BookImage(
+      id: 'image$i',
+      name: 'test_image$i.jpg',
+      mimeType: 'image/jpeg',
+      data: Uint8List.fromList([1, 2, 3, 4]),
+    ),
+];
+
+final _handle = find.byKey(const Key('split-collapse-handle'));
+
+double _galleryLeft(WidgetTester tester) =>
+    tester.getTopLeft(find.byKey(const Key('split-gallery'))).dx;
+
+double _handleLeft(WidgetTester tester) => tester.getTopLeft(_handle).dx;
+
+double _chevronAngle(WidgetTester tester) {
+  final t = tester.widget<Transform>(
+    find
+        .ancestor(
+          of: find.descendant(
+            of: _handle,
+            matching: find.byIcon(Icons.chevron_left),
+          ),
+          matching: find.byType(Transform),
+        )
+        .first,
+  );
+  final m = t.transform.storage;
+  return math.atan2(m[1], m[0]);
+}
+
+Future<void> _tapHandle(WidgetTester tester) async {
+  await tester.tap(_handle);
+  await tester.pump();
+}
+
+Future<void> _openCollapsed(
+  WidgetTester tester, {
+  int cell = 1,
+  List<BookImage>? images,
+}) async {
+  await _pump(tester, images: images);
+  await tester.tap(_cell(cell));
+  await tester.pumpAndSettle();
+  await _tapHandle(tester);
+  await tester.pumpAndSettle();
+}
+
+void _expectClosed(WidgetTester tester) {
+  expect(find.byType(ImageViewerScreen), findsNothing);
+  expect(_handle, findsNothing);
+  expect(_titleHeight(tester), greaterThan(0));
+  expect(tester.getSize(find.byKey(const Key('split-sidebar'))).width, 301);
+}
+
+Future<void> _expectOpensExpanded(WidgetTester tester) async {
+  await tester.tap(_cell(1));
+  await tester.pumpAndSettle();
+  expect(_galleryLeft(tester), 0);
+  expect(_handleLeft(tester), 396);
 }
 
 void main() {
@@ -380,6 +445,116 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump();
       expect(_paneLeft(tester), 421);
+    });
+  });
+
+  group('TabletSplitView collapse', () {
+    testWidgets('open: the handle sits on the divider', (tester) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Collapse gallery'), findsOneWidget);
+      expect(find.byTooltip('Expand gallery'), findsNothing);
+      final button = find.descendant(
+        of: _handle,
+        matching: find.byType(IconButton),
+      );
+      expect(tester.getSize(button), const Size(48, 48));
+      expect(_handleLeft(tester), 396);
+      final gallery = tester.getRect(find.byKey(const Key('split-gallery')));
+      expect(tester.getCenter(button).dy, closeTo(gallery.center.dy, 0.01));
+      expect(_chevronAngle(tester), 0);
+    });
+
+    testWidgets('tapping the handle collapses in 300 ms', (tester) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      await _tapHandle(tester);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(
+        _paneLeft(tester),
+        closeTo(421 * (1 - Easing.standard.transform(0.5)), 1),
+      );
+      await tester.pump(const Duration(milliseconds: 149));
+      expect(_paneLeft(tester), greaterThan(0));
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pumpAndSettle();
+      expect(_galleryLeft(tester), -421);
+      expect(_paneLeft(tester), 0);
+      expect(tester.getSize(find.byType(ImageViewerScreen)).width, 1280);
+      expect(_handleLeft(tester), 0);
+      expect(find.byTooltip('Expand gallery'), findsOneWidget);
+      expect(find.byTooltip('Collapse gallery'), findsNothing);
+      expect(_chevronAngle(tester), closeTo(math.pi, 1e-6));
+    });
+
+    testWidgets('tapping again expands', (tester) async {
+      await _openCollapsed(tester);
+      await _tapHandle(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(_galleryLeft(tester), 0);
+      expect(_paneLeft(tester), 421);
+      expect(_handleLeft(tester), 396);
+      expect(_chevronAngle(tester), closeTo(0, 1e-6));
+      expect(find.byTooltip('Collapse gallery'), findsOneWidget);
+    });
+
+    testWidgets('the ring follows the picture while collapsed', (tester) async {
+      await _openCollapsed(tester, cell: 12, images: _manyImages(30));
+      for (var i = 0; i < 10; i++) {
+        await tester.tap(find.byTooltip('Next image'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Image 22 of 30'), findsOneWidget);
+      await _tapHandle(tester);
+      await tester.pumpAndSettle();
+      expect(_ring(tester, 22), findsOneWidget);
+      final gallery = tester.getRect(find.byKey(const Key('split-gallery')));
+      final cell = tester.getRect(_cell(22));
+      final roomy = gallery.inflate(0.01);
+      expect(roomy.contains(cell.topLeft), isTrue);
+      expect(roomy.contains(cell.bottomRight), isTrue);
+    });
+
+    testWidgets('Close while collapsed closes and the next open expands', (
+      tester,
+    ) async {
+      await _openCollapsed(tester);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      _expectClosed(tester);
+      await _expectOpensExpanded(tester);
+    });
+
+    testWidgets('system back while collapsed closes too', (tester) async {
+      await _openCollapsed(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      _expectClosed(tester);
+      await _expectOpensExpanded(tester);
+    });
+
+    testWidgets('a new images list resets the collapse', (tester) async {
+      await _openCollapsed(tester);
+      await _pump(tester, images: _makeImages());
+      await tester.pump();
+      _expectClosed(tester);
+      await _expectOpensExpanded(tester);
+    });
+
+    testWidgets('with animations disabled the collapse is immediate', (
+      tester,
+    ) async {
+      await _pump(tester, disableAnimations: true);
+      await tester.tap(_cell(1));
+      await tester.pump();
+      await _tapHandle(tester);
+      await tester.pump();
+      expect(_galleryLeft(tester), -421);
+      expect(_paneLeft(tester), 0);
+      expect(_handleLeft(tester), 0);
     });
   });
 

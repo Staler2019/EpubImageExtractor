@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../models/book_model.dart';
@@ -58,13 +60,16 @@ class TabletSplitView extends StatefulWidget {
 }
 
 class _TabletSplitViewState extends State<TabletSplitView>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const _openDuration = Duration(milliseconds: 400);
   static const _closeDuration = Duration(milliseconds: 200);
+  static const _collapseDuration = Durations.medium2;
   static const _openColumns = 3;
 
   late final AnimationController _controller;
   late final Animation<double> _progress;
+  late final AnimationController _collapse;
+  late final Animation<double> _collapseProgress;
 
   /// Index shown in the pane; null while the split view is closed.
   int? _open;
@@ -84,6 +89,11 @@ class _TabletSplitViewState extends State<TabletSplitView>
       curve: Easing.emphasizedDecelerate,
       reverseCurve: Easing.emphasizedAccelerate,
     );
+    _collapse = AnimationController(vsync: this);
+    _collapseProgress = CurvedAnimation(
+      parent: _collapse,
+      curve: Easing.standard,
+    );
   }
 
   @override
@@ -92,6 +102,9 @@ class _TabletSplitViewState extends State<TabletSplitView>
     final instant = MediaQuery.disableAnimationsOf(context);
     _controller.duration = instant ? Duration.zero : _openDuration;
     _controller.reverseDuration = instant ? Duration.zero : _closeDuration;
+    final collapse = instant ? Duration.zero : _collapseDuration;
+    _collapse.duration = collapse;
+    _collapse.reverseDuration = collapse;
   }
 
   @override
@@ -100,12 +113,14 @@ class _TabletSplitViewState extends State<TabletSplitView>
     if (!identical(widget.images, oldWidget.images) && _open != null) {
       _open = _requested = null;
       _controller.value = 0;
+      _collapse.value = 0;
     }
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _collapse.dispose();
     super.dispose();
   }
 
@@ -115,6 +130,19 @@ class _TabletSplitViewState extends State<TabletSplitView>
       setState(() => _scrollRequest++);
     } else if (status == AnimationStatus.dismissed && _open != null) {
       setState(() => _open = _requested = null);
+      _collapse.value = 0;
+    }
+  }
+
+  bool get _collapsed =>
+      _collapse.status == AnimationStatus.forward ||
+      _collapse.status == AnimationStatus.completed;
+
+  void _toggleCollapse() {
+    if (_collapsed) {
+      _collapse.reverse();
+    } else {
+      _collapse.forward();
     }
   }
 
@@ -138,7 +166,7 @@ class _TabletSplitViewState extends State<TabletSplitView>
         if (!didPop) _close();
       },
       child: AnimatedBuilder(
-        animation: _progress,
+        animation: Listenable.merge([_progress, _collapseProgress]),
         builder: (context, _) => _buildBody(context, _progress.value),
       ),
     );
@@ -162,6 +190,7 @@ class _TabletSplitViewState extends State<TabletSplitView>
                 totalWidth: constraints.maxWidth,
                 sidebarWidth: widget.sidebarWidth,
                 openProgress: o,
+                collapseProgress: _collapseProgress.value,
               );
               return _buildStack(context, geometry, o);
             },
@@ -210,7 +239,7 @@ class _TabletSplitViewState extends State<TabletSplitView>
         ),
         Positioned(
           key: const Key('split-gallery'),
-          left: geometry.sidebarWidth,
+          left: geometry.galleryLeft,
           top: 0,
           bottom: 0,
           width: geometry.galleryWidth,
@@ -243,6 +272,27 @@ class _TabletSplitViewState extends State<TabletSplitView>
               onIndexChanged: (i) => setState(() => _open = _requested = i),
               directorySelector: widget.directorySelector,
               repository: widget.repository,
+            ),
+          ),
+        if (open != null && images != null)
+          Positioned(
+            key: const Key('split-collapse-handle'),
+            left: geometry.handleLeft,
+            top: 0,
+            bottom: 0,
+            width: SplitViewGeometry.handleSize,
+            child: Center(
+              child: IconButton.filledTonal(
+                style: IconButton.styleFrom(
+                  fixedSize: const Size.square(SplitViewGeometry.handleSize),
+                ),
+                tooltip: _collapsed ? 'Expand gallery' : 'Collapse gallery',
+                onPressed: _toggleCollapse,
+                icon: Transform.rotate(
+                  angle: math.pi * _collapseProgress.value,
+                  child: const Icon(Icons.chevron_left),
+                ),
+              ),
             ),
           ),
       ],
