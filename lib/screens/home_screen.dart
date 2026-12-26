@@ -6,9 +6,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../models/book_model.dart';
 import '../models/extraction_result.dart';
 import '../providers/epub_providers.dart';
+import '../providers/gallery_zoom_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/update_providers.dart';
 import '../services/file_open_channel.dart';
+import '../utils/gallery_zoom.dart';
 import '../utils/responsive.dart';
 import '../utils/split_view_geometry.dart';
 import '../widgets/extraction_status_widget.dart';
@@ -81,6 +83,8 @@ class HomeScreen extends HookConsumerWidget {
     // Shared by whichever gallery is on screen, so the full-screen layer
     // flies from and back into its cells.
     final gridProbe = useMemoized(ImageGridProbe.new);
+    // The remembered zoom level; each screen class shows its own count.
+    final level = ref.watch(galleryZoomLevelProvider);
 
     return UpdatePrompt(
       child: Stack(
@@ -102,7 +106,10 @@ class HomeScreen extends HookConsumerWidget {
                     sidebarWidth: Responsive.sidebarWidth(context),
                     images: images,
                     emptyState: _buildEmptyContentState(context),
-                    closedColumns: Responsive.gridColumns(context),
+                    closedColumns: galleryColumnLevels(
+                      Responsive.of(context),
+                    )[level],
+                    openColumns: phoneColumnLevels[level],
                     cacheImageWidth: Responsive.imageCacheWidth(context),
                     repository: repository,
                     shownIndex: shown.value,
@@ -118,6 +125,7 @@ class HomeScreen extends HookConsumerWidget {
                     shownIndex: shown.value,
                     onShow: show,
                     gridProbe: gridProbe,
+                    level: level,
                   ),
             bottomNavigationBar: Responsive.isPhone(context)
                 ? _PhoneActionBar(
@@ -470,6 +478,7 @@ class _PhoneBody extends HookConsumerWidget {
     required this.shownIndex,
     required this.onShow,
     required this.gridProbe,
+    required this.level,
   });
 
   final BookModel? selectedEpub;
@@ -484,6 +493,9 @@ class _PhoneBody extends HookConsumerWidget {
 
   /// Reports the gallery's cells to the full-screen layer.
   final ImageGridProbe gridProbe;
+
+  /// The gallery's zoom level.
+  final int level;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -534,7 +546,9 @@ class _PhoneBody extends HookConsumerWidget {
               },
               child: ImageGrid(
                 images: images,
-                crossAxisCount: Responsive.gridColumns(context),
+                crossAxisCount: galleryColumnLevels(
+                  Responsive.of(context),
+                )[level],
                 cacheImageWidth: Responsive.imageCacheWidth(context),
                 repository: ref.read(epubRepositoryProvider),
                 onOpen: onShow,

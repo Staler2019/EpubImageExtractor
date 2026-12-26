@@ -1026,6 +1026,52 @@ void main() {
       expect(flight, findsNothing);
     });
   });
+
+  group('zoom levels', () {
+    final many = [
+      for (var i = 1; i <= 30; i++)
+        BookImage(
+          id: 'image$i',
+          name: 'test_image$i.jpg',
+          mimeType: 'image/jpeg',
+          data: Uint8List.fromList([1, 2, 3, 4]),
+        ),
+    ];
+
+    Future<void> pumpZoom(
+      WidgetTester tester, {
+      required int closedColumns,
+      required int openColumns,
+    }) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: _ZoomSplitHost(
+              images: many,
+              closedColumns: closedColumns,
+              openColumns: openColumns,
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('(a) closed and open column counts come from the parent', (
+      tester,
+    ) async {
+      await pumpZoom(tester, closedColumns: 7, openColumns: 4);
+      expect(_perRow(tester), 7);
+      await tester.tap(_cell(1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_perRow(tester), 4);
+      await tester.pumpAndSettle();
+      expect(_perRow(tester), 4);
+    });
+  });
 }
 
 void _ignoreShow(int index) {}
@@ -1083,6 +1129,53 @@ class _FlightSplitHostState extends State<_FlightSplitHost> {
       cacheImageWidth: 300,
       shownIndex: shown,
       splitEnabled: widget.splitEnabled,
+      onShow: (i) => setState(() => shown = i),
+      onClose: () => setState(() => shown = null),
+    );
+  }
+}
+
+/// The number of cells in the gallery's first row, from the drawn rects.
+int _perRow(WidgetTester tester) {
+  final top = tester.getRect(_cell(1)).top;
+  var n = 1;
+  while (_cell(n + 1).evaluate().isNotEmpty &&
+      (tester.getRect(_cell(n + 1)).top - top).abs() < 0.5) {
+    n++;
+  }
+  return n;
+}
+
+class _ZoomSplitHost extends StatefulWidget {
+  const _ZoomSplitHost({
+    required this.images,
+    required this.closedColumns,
+    required this.openColumns,
+  });
+
+  final List<BookImage> images;
+  final int closedColumns;
+  final int openColumns;
+
+  @override
+  State<_ZoomSplitHost> createState() => _ZoomSplitHostState();
+}
+
+class _ZoomSplitHostState extends State<_ZoomSplitHost> {
+  int? shown;
+
+  @override
+  Widget build(BuildContext context) {
+    return TabletSplitView(
+      title: 'Split title',
+      sidebar: const Text('SIDEBAR'),
+      sidebarWidth: 300,
+      images: widget.images,
+      emptyState: const Text('EMPTY'),
+      closedColumns: widget.closedColumns,
+      openColumns: widget.openColumns,
+      cacheImageWidth: 100,
+      shownIndex: shown,
       onShow: (i) => setState(() => shown = i),
       onClose: () => setState(() => shown = null),
     );

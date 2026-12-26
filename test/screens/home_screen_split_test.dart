@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/models/extraction_result.dart';
@@ -309,4 +310,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(flight, findsNothing);
   });
+
+  group('zoom levels', () {
+    final many = [
+      for (var i = 1; i <= 30; i++)
+        BookImage(
+          id: 'image$i',
+          name: 'test_image$i.jpg',
+          mimeType: 'image/jpeg',
+          data: Uint8List.fromList([1, 2, 3, 4]),
+        ),
+    ];
+
+    Future<void> pumpZoomHome(
+      WidgetTester tester,
+      Size size, {
+      int? storedLevel,
+    }) async {
+      SharedPreferences.setMockInitialValues({
+        if (storedLevel != null) 'gallery_zoom_level': storedLevel,
+      });
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final seed = EpubState(
+        selectedBook: book,
+        extraction: ExtractionResult.success(images: many),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            epubProvider.overrideWith(() => _StubbedEpubNotifier(seed)),
+          ],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      // The stored level loads in a microtask, then the screen rebuilds.
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('(a) stored level 1 on a phone → 4 per row', (tester) async {
+      await pumpZoomHome(tester, const Size(390, 844), storedLevel: 1);
+      expect(_perRow(tester), 4);
+    });
+
+    testWidgets('(b) stored level 1 on a landscape tablet → 7 per row closed, '
+        '4 per row in the split gallery', (tester) async {
+      await pumpZoomHome(tester, _landscape, storedLevel: 1);
+      expect(_perRow(tester), 7);
+      await tester.tap(find.bySemanticsLabel('Open image 1'));
+      await tester.pumpAndSettle();
+      expect(_pane, findsOneWidget);
+      expect(_perRow(tester), 4);
+    });
+  });
+}
+
+/// The number of gallery cells in the first row, from the drawn rects.
+int _perRow(WidgetTester tester) {
+  Finder cell(int n) => find.bySemanticsLabel('Open image $n');
+  final top = tester.getRect(cell(1)).top;
+  var n = 1;
+  while (cell(n + 1).evaluate().isNotEmpty &&
+      (tester.getRect(cell(n + 1)).top - top).abs() < 0.5) {
+    n++;
+  }
+  return n;
 }

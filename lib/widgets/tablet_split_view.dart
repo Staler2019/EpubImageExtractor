@@ -31,6 +31,7 @@ class TabletSplitView extends StatefulWidget {
     required this.images,
     required this.emptyState,
     required this.closedColumns,
+    this.openColumns = 3,
     required this.cacheImageWidth,
     required this.onShow,
     required this.onClose,
@@ -58,6 +59,10 @@ class TabletSplitView extends StatefulWidget {
 
   /// Gallery columns while the split view is closed.
   final int closedColumns;
+
+  /// Gallery columns while the split view is open: the narrow left gallery
+  /// shows the phone count of the current zoom level.
+  final int openColumns;
 
   /// Cache width hint for gallery thumbnails (pixels).
   final int cacheImageWidth;
@@ -94,7 +99,6 @@ class _TabletSplitViewState extends State<TabletSplitView>
   static const _openDuration = Duration(milliseconds: 400);
   static const _closeDuration = Duration(milliseconds: 200);
   static const _collapseDuration = Durations.medium2;
-  static const _openColumns = 3;
 
   late final AnimationController _controller;
   late final Animation<double> _progress;
@@ -469,7 +473,7 @@ class _TabletSplitViewState extends State<TabletSplitView>
               images: images,
               crossAxisCount: _open == null
                   ? widget.closedColumns
-                  : _openColumns,
+                  : widget.openColumns,
               cacheImageWidth: widget.cacheImageWidth,
               directorySelector: widget.directorySelector,
               repository: widget.repository,
