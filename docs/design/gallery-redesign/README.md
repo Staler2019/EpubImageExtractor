@@ -1,0 +1,20 @@
+# Gallery redesign — design boards
+
+The approved design for the gallery redesign (phone grid and bottom action bar,
+image viewer, gestures, tablet split view, motion). Each `.dc.html` is one
+board from the design canvas; `canvas.json` holds the board layout. The boards
+load `./support.js` from the canvas runtime, so they render inside the canvas,
+not as standalone pages; read them as the source of drawn values.
+
+| Board | Shows |
+|---|---|
+| `PhoneEmpty.dc.html` | phone, no book: empty state, bottom bar with Theme and Select EPUB |
+| `Main.dc.html` | phone gallery: 3 square columns, 2 px gap, bottom bar |
+| `Viewer.dc.html` | phone image viewer: black background, filmstrip, bottom bar |
+| `Gestures.dc.html` | pinch zoom, zoomed edge hand-over, drag down to close |
+| `Tablet.dc.html` | tablet gallery with the sidebar icon row |
+| `TabletViewer.dc.html` | tablet split view: gallery left, picture right, collapse handle |
+| `Motion.dc.html` | transitions and their Material 3 motion tokens |
+
+Amendment after approval: the save button label is `Save All` (was
+`Save All Images`) on Main and Tablet.

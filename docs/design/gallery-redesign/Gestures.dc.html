@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>檢視器手勢規格</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#36618e}a:hover{color:#194975}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid #c3c7cf}
+</style>
+</helmet>
+<div style="width: 760px; box-sizing: border-box; padding: 40px; background: #f8f9ff; color: #191c20; font-family: Roboto, 'Noto Sans TC', system-ui, sans-serif; display: flex; flex-direction: column; gap: 24px">
+  <h1 style="margin: 0; font-size: 22px; font-weight: 400">圖片檢視器手勢</h1>
+  <p style="margin: 0; font-size: 14px; color: #43474e">手機與平板相同。平板的大圖在右側區塊，往下拖關閉 = 按 Close，回到圖庫。</p>
+  <table style="border-collapse: collapse; font-size: 14px; line-height: 20px; width: 100%">
+    <thead>
+      <tr style="color: #43474e; font-weight: 500">
+        <th style="width: 120px">手勢</th>
+        <th>未放大（縮放 = 1）</th>
+        <th>已放大（縮放 &gt; 1）</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>單指左右滑</td><td>換上一張／下一張</td><td>先平移圖片；平移到左／右邊緣後繼續滑，才換張</td></tr>
+      <tr><td>雙指捏合</td><td colspan="2">拉開放大，最大 4 倍；捏小縮小，最小回到 1 倍（圖片剛好塞進視窗）。捏合途中不會換張</td></tr>
+      <tr><td>單指往下拖</td><td>圖片跟著手指下移、背景變淡；放開時拖得夠遠或甩得夠快就關閉，否則彈回原位</td><td>平移圖片，不關閉</td></tr>
+      <tr><td>單指往上拖</td><td>無動作</td><td>平移圖片</td></tr>
+      <tr><td>縮圖列左右滑</td><td colspan="2">只捲動縮圖列，不換張；點一下縮圖就跳到那張。換張時縮圖列自動捲到目前那張</td></tr>
+      <tr><td>換到別張後</td><td colspan="2">離開的那張縮放重設為 1 倍</td></tr>
+    </tbody>
+  </table>
+  <h2 style="margin: 0; font-size: 16px; font-weight: 500">數值與來源</h2>
+  <table style="border-collapse: collapse; font-size: 14px; line-height: 20px; width: 100%">
+    <thead>
+      <tr style="color: #43474e; font-weight: 500"><th style="width: 160px">項目</th><th style="width: 140px">值</th><th>來源</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>最小縮放</td><td>1 倍（fit）</td><td>使用者：「最小就是目前這樣的視窗長寬符合」</td></tr>
+      <tr><td>最大縮放</td><td>4 倍</td><td>現行程式 image_grid.dart:L374 maxScale: 4.0</td></tr>
+      <tr><td>換張動畫</td><td>300 ms easeInOut</td><td>現行程式 image_grid.dart:L152-L153</td></tr>
+      <tr><td>下拉關閉門檻</td><td>[待定]</td><td>尚無來源，實作前用實機量測決定</td></tr>
+    </tbody>
+  </table>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":760,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
