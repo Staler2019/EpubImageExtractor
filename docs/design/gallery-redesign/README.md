@@ -61,3 +61,21 @@ at least 600 dp wide → split view, otherwise the full-screen viewer layer. Unt
 the thumbnail flight lands (U6c) the full-screen viewer fades only. As in the
 split view (U6a ruling 5), taps on gallery cells during a close animation are
 ignored.
+
+Amendment (U6e): tap the picture to hide the bars, ruled by the user after a
+comparison of three drafts (current layout, bars laid over the picture, bars
+hidden) on the A53 phone (使用者裁定：「維持1+3,只加上點了隱藏」). The layout stays
+as drawn on Viewer and TabletViewer(Collapsed); a single tap on the picture
+hides the title row, the strip, the file details and the action bar, and the
+status bar and navigation bar go with them (使用者裁定：「一起藏」; an edge swipe
+brings the system bars back for a moment); another tap brings everything back.
+The bars fade while the picture area grows to the full screen, 200 ms
+Easing.standard, reversed on show (使用者裁定：「列淡出、照片同時平滑放大」). Picture
+changes keep the bars hidden; Close then reopen shows them again
+(使用者裁定：「換張維持、關閉重開恢復顯示」). It applies to every viewer: the
+full-screen layer and the split view's picture side, phone and tablet
+(使用者裁定：「全部看圖畫面」). In the split view the gallery handle hides with
+the bars (使用者裁定：「一起收起」, asked for the collapsed state's Expand gallery
+button; the expanded state's Collapse gallery button follows the same rule).
+Drag-down still closes while hidden (使用者裁定：「可以」). A rotation that switches
+between the layer and the split view starts the new layout with the bars shown.
