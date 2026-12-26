@@ -38,7 +38,7 @@ abstract final class Responsive {
   static int gridColumns(BuildContext context) {
     switch (of(context)) {
       case DeviceFormFactor.phone:
-        return 2;
+        return 3;
       case DeviceFormFactor.tablet:
         return 4;
       case DeviceFormFactor.desktop:

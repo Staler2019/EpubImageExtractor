@@ -37,59 +37,44 @@ class ImageGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (images.isEmpty) {
-      return const Center(
-        child: Text('No images found'),
-      );
+      return const Center(child: Text('No images found'));
     }
 
     return GridView.builder(
+      padding: EdgeInsets.zero,
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
+        crossAxisSpacing: 2,
+        mainAxisSpacing: 2,
+        childAspectRatio: 1,
       ),
       itemCount: images.length,
       itemBuilder: (context, index) {
         final image = images[index];
-        return _buildImageCard(context, image, index);
+        return _buildImageCell(context, image, index);
       },
     );
   }
 
-  Widget _buildImageCard(BuildContext context, BookImage image, int index) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _showImageDetails(context, image, index),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Image.memory(
-                image.data,
-                fit: BoxFit.cover,
-                cacheWidth: cacheImageWidth,
-                errorBuilder: (context, error, stackTrace) {
-                  return const Center(
-                    child: Icon(
-                      Icons.broken_image,
-                      size: 48,
-                      color: Colors.red,
-                    ),
-                  );
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Text(
-                image.name,
-                style: const TextStyle(fontSize: 12),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+  Widget _buildImageCell(BuildContext context, BookImage image, int index) {
+    return Semantics(
+      button: true,
+      label: 'Open image ${index + 1}',
+      excludeSemantics: true,
+      child: Material(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        child: InkWell(
+          onTap: () => _showImageDetails(context, image, index),
+          child: Image.memory(
+            image.data,
+            fit: BoxFit.cover,
+            cacheWidth: cacheImageWidth,
+            errorBuilder: (context, error, stackTrace) {
+              return const Center(
+                child: Icon(Icons.broken_image, size: 48, color: Colors.red),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -177,7 +162,9 @@ class _ImageDetailDialogState extends State<_ImageDetailDialog> {
         child: Column(
           children: [
             AppBar(
-              title: Text('Image ${_currentIndex + 1} of ${widget.images.length}'),
+              title: Text(
+                'Image ${_currentIndex + 1} of ${widget.images.length}',
+              ),
               leading: IconButton(
                 icon: const Icon(Icons.close),
                 onPressed: () => Navigator.of(context).pop(),
@@ -191,7 +178,9 @@ class _ImageDetailDialogState extends State<_ImageDetailDialog> {
                 IconButton(
                   icon: const Icon(Icons.chevron_right),
                   tooltip: 'Next image',
-                  onPressed: _currentIndex < widget.images.length - 1 ? _goToNext : null,
+                  onPressed: _currentIndex < widget.images.length - 1
+                      ? _goToNext
+                      : null,
                 ),
               ],
             ),
@@ -239,7 +228,10 @@ class _ImageDetailDialogState extends State<_ImageDetailDialog> {
                         const SizedBox(height: 2),
                         Text(
                           '${image.mimeType} · ${_formatFileSize(image.data.length)}',
-                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey[600],
+                          ),
                         ),
                       ],
                     ),
@@ -273,7 +265,9 @@ class _ImageDetailDialogState extends State<_ImageDetailDialog> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Unable to open directory picker: ${e.message ?? e.code}'),
+            content: Text(
+              'Unable to open directory picker: ${e.message ?? e.code}',
+            ),
             backgroundColor: Colors.red,
             duration: const Duration(seconds: 4),
           ),
@@ -310,7 +304,9 @@ class _ImageDetailDialogState extends State<_ImageDetailDialog> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to save image: ${e.osError?.message ?? e.message}'),
+            content: Text(
+              'Failed to save image: ${e.osError?.message ?? e.message}',
+            ),
             backgroundColor: Colors.red,
             duration: const Duration(seconds: 4),
           ),

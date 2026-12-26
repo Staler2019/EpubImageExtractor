@@ -23,51 +23,66 @@ void main() {
         data: Uint8List.fromList([5, 6, 7, 8]),
       ),
     ];
-    
-    testWidgets('displays message when no images are available', (WidgetTester tester) async {
+
+    testWidgets('displays message when no images are available', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
         const MaterialApp(
-          home: Scaffold(
-            body: ImageGrid(images: []),
-          ),
+          home: Scaffold(body: ImageGrid(images: [])),
         ),
       );
-      
+
       // Verify empty message is shown
       expect(find.text('No images found'), findsOneWidget);
     });
-    
-    testWidgets('displays grid of images when images are available', (WidgetTester tester) async {
+
+    testWidgets('displays grid of images when images are available', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: ImageGrid(images: testImages),
-          ),
+          home: Scaffold(body: ImageGrid(images: testImages)),
         ),
       );
-      
+
       // Verify grid is shown with correct number of items
       expect(find.byType(GridView), findsOneWidget);
-      expect(find.byType(Card), findsNWidgets(testImages.length));
-      
-      // Verify image names are displayed
-      expect(find.text('test_image1.jpg'), findsOneWidget);
-      expect(find.text('test_image2.png'), findsOneWidget);
+      expect(find.byType(Card), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(GridView),
+          matching: find.byType(InkWell),
+        ),
+        findsNWidgets(testImages.length),
+      );
+
+      // No filename caption in the gallery
+      expect(find.text('test_image1.jpg'), findsNothing);
+      expect(find.text('test_image2.png'), findsNothing);
+
+      // Tight square table: 2px gaps, aspect ratio 1
+      final gridView = tester.widget<GridView>(find.byType(GridView));
+      final delegate =
+          gridView.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+      expect(delegate.crossAxisSpacing, 2);
+      expect(delegate.mainAxisSpacing, 2);
+      expect(delegate.childAspectRatio, 1);
     });
-    
-    testWidgets('shows image details dialog when image is tapped', (WidgetTester tester) async {
+
+    testWidgets('shows image details dialog when image is tapped', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: ImageGrid(images: testImages),
-          ),
+          home: Scaffold(body: ImageGrid(images: testImages)),
         ),
       );
-      
+
       // Tap on the first image
-      await tester.tap(find.byType(InkWell).first);
+      await tester.tap(find.bySemanticsLabel('Open image 1'));
       await tester.pumpAndSettle();
-      
+
       // Verify dialog is shown with image details
       expect(find.byType(Dialog), findsOneWidget);
       // AppBar title shows current position
@@ -75,34 +90,34 @@ void main() {
       // Footer shows file name and combined mime·size label
       expect(find.text('test_image1.jpg'), findsWidgets);
       expect(find.text('image/jpeg · 4 B'), findsOneWidget);
-      
+
       // Close the dialog
       await tester.tap(find.byIcon(Icons.close));
       await tester.pumpAndSettle();
-      
+
       // Verify dialog is closed
       expect(find.byType(Dialog), findsNothing);
     });
-    
-    testWidgets('respects crossAxisCount parameter', (WidgetTester tester) async {
+
+    testWidgets('respects crossAxisCount parameter', (
+      WidgetTester tester,
+    ) async {
       const crossAxisCount = 2;
-      
+
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: ImageGrid(
-              images: testImages,
-              crossAxisCount: crossAxisCount,
-            ),
+            body: ImageGrid(images: testImages, crossAxisCount: crossAxisCount),
           ),
         ),
       );
-      
+
       // Get the GridView widget
       final gridView = tester.widget<GridView>(find.byType(GridView));
-      
+
       // Verify the grid has the correct number of columns
-      final delegate = gridView.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+      final delegate =
+          gridView.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
       expect(delegate.crossAxisCount, crossAxisCount);
     });
   });
