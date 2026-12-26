@@ -1,6 +1,6 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
@@ -634,6 +634,298 @@ void main() {
       await tester.tap(find.byTooltip('Next image'));
       await tester.pumpAndSettle();
       expect(notified, [1]);
+    });
+  });
+
+  group('tap hides the bars', () {
+    final modes = <String>[];
+
+    void chromeTest(
+      String name,
+      Future<void> Function(WidgetTester tester) body, {
+      TargetPlatform platform = TargetPlatform.android,
+    }) {
+      testWidgets(name, (tester) async {
+        modes.clear();
+        debugDefaultTargetPlatformOverride = platform;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'SystemChrome.setEnabledSystemUIMode') {
+              modes.add(call.arguments as String);
+            }
+            return null;
+          },
+        );
+        try {
+          await body(tester);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          );
+        }
+      });
+    }
+
+    double topH(WidgetTester t) =>
+        t.getSize(find.byKey(const Key('viewer-top-bar'))).height;
+    double bottomH(WidgetTester t) =>
+        t.getSize(find.byKey(const Key('viewer-bottom-bar'))).height;
+    double pictureH(WidgetTester t) => t.getSize(find.byType(PageView)).height;
+    Offset pictureCentre(WidgetTester t) => t.getCenter(find.byType(PageView));
+
+    Future<void> tapPicture(WidgetTester t) async {
+      await t.tapAt(pictureCentre(t));
+      await t.pumpAndSettle();
+    }
+
+    Future<void> zoomTo2x(WidgetTester t) async {
+      final (a, b) = await twoDown(t);
+      await moveBoth(t, a, b, const Offset(-40, 0), const Offset(40, 0));
+      await a.up();
+      await b.up();
+      await t.pumpAndSettle();
+    }
+
+    void expectShown(WidgetTester t) {
+      expect(topH(t), greaterThan(0));
+      expect(bottomH(t), greaterThan(0));
+    }
+
+    void expectHidden(WidgetTester t) {
+      expect(topH(t), 0);
+      expect(bottomH(t), 0);
+    }
+
+    chromeTest('a: a tap fades the bars and grows the picture to full height', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      final shownTop = topH(tester);
+      final shownPicture = pictureH(tester);
+      await tester.tapAt(pictureCentre(tester));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(topH(tester), inExclusiveRange(0, shownTop));
+      expect(pictureH(tester), greaterThan(shownPicture));
+      await tester.pumpAndSettle();
+      expectHidden(tester);
+      expect(pictureH(tester), 854);
+      await tester.tap(find.byTooltip('Close'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(ImageViewerScreen), viewerOpen);
+      expect(modes, ['SystemUiMode.immersiveSticky']);
+    });
+
+    chromeTest('b: another tap brings the bars back', (tester) async {
+      await openViewer(tester);
+      await tapPicture(tester);
+      await tapPicture(tester);
+      expectShown(tester);
+      expect(topH(tester), 56);
+      expect(modes, [
+        'SystemUiMode.immersiveSticky',
+        'SystemUiMode.edgeToEdge',
+      ]);
+    });
+
+    chromeTest('c: swiping to another picture keeps the bars hidden', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      await tapPicture(tester);
+      await tester.fling(find.byType(PageView), const Offset(-300, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(find.text('Image 2 of 3'), findsOneWidget);
+      expectHidden(tester);
+    });
+
+    chromeTest('d: drag-down still closes while hidden; reopen shows bars', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      await tapPicture(tester);
+      final a = await tester.startGesture(const Offset(192, 300));
+      await move(tester, a, const Offset(0, 150));
+      await tester.pump(const Duration(milliseconds: 300));
+      await a.up();
+      await tester.pumpAndSettle();
+      expect(find.byType(ImageViewerScreen), findsNothing);
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expectShown(tester);
+    });
+
+    chromeTest('e: unmounting while hidden restores the system bars', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      await tapPicture(tester);
+      await tester.pumpWidget(const SizedBox());
+      expect(modes.last, 'SystemUiMode.edgeToEdge');
+    });
+
+    chromeTest('f: with animations disabled one pump is enough', (
+      tester,
+    ) async {
+      await openViewer(tester, disableAnimations: true);
+      await tester.tapAt(pictureCentre(tester));
+      await tester.pump();
+      expectHidden(tester);
+    });
+
+    for (final secondFirst in [true, false]) {
+      chromeTest('g: two fingers without travel do not toggle '
+          '(${secondFirst ? 'second' : 'first'} finger lifted first)', (
+        tester,
+      ) async {
+        await openViewer(tester);
+        final (a, b) = await twoDown(tester);
+        if (secondFirst) {
+          await b.up();
+          await a.up();
+        } else {
+          await a.up();
+          await b.up();
+        }
+        await tester.pumpAndSettle();
+        expectShown(tester);
+        expect(modes, isEmpty);
+      });
+    }
+
+    chromeTest(
+      'j: a press longer than the long-press timeout does not toggle',
+      (tester) async {
+        await openViewer(tester);
+        final g = await tester.createGesture();
+        await g.down(pictureCentre(tester), timeStamp: Duration.zero);
+        await g.up(timeStamp: const Duration(milliseconds: 600));
+        await tester.pumpAndSettle();
+        expectShown(tester);
+        expect(modes, isEmpty);
+      },
+    );
+
+    chromeTest('j: a finger moved 30 px then lifted does not toggle', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      final a = await tester.startGesture(pictureCentre(tester));
+      await move(tester, a, const Offset(0, -30), steps: 3);
+      await a.up();
+      await tester.pumpAndSettle();
+      expectShown(tester);
+      expect(modes, isEmpty);
+    });
+
+    chromeTest('m: a 12 px fling does not toggle', (tester) async {
+      await openViewer(tester);
+      await tester.fling(find.byType(PageView), const Offset(12, 0), 1000);
+      await tester.pumpAndSettle();
+      expectShown(tester);
+      expect(modes, isEmpty);
+    });
+
+    chromeTest('n: an unmoved tap on a zoomed picture toggles', (tester) async {
+      await openViewer(tester);
+      await zoomTo2x(tester);
+      expectShown(tester);
+      expect(currentScale(tester), greaterThan(1.5));
+      await tapPicture(tester);
+      expectHidden(tester);
+    });
+
+    chromeTest('o: dragging a zoomed picture does not toggle', (tester) async {
+      await openViewer(tester);
+      await zoomTo2x(tester);
+      final a = await tester.startGesture(pictureCentre(tester));
+      await move(tester, a, const Offset(30, 0), steps: 3);
+      await a.up();
+      await tester.pumpAndSettle();
+      expectShown(tester);
+      expect(modes, isEmpty);
+    });
+
+    chromeTest(
+      'p: a tap inside the system back-gesture inset does not toggle',
+      (tester) async {
+        await openViewer(tester);
+        tester.view.systemGestureInsets = const FakeViewPadding(left: 19);
+        await tester.pump();
+        await tester.tapAt(const Offset(5, 400));
+        await tester.pumpAndSettle();
+        expectShown(tester);
+        expect(modes, isEmpty);
+      },
+    );
+
+    chromeTest('k: the bars ignore taps from the moment the hide starts', (
+      tester,
+    ) async {
+      fakeRepo.saved.clear();
+      await openViewer(tester);
+      await tester.tapAt(pictureCentre(tester));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      final bar = tester.getRect(find.byKey(const Key('viewer-bottom-bar')));
+      expect(bar.contains(tester.getCenter(find.byTooltip('Close'))), isTrue);
+      expect(bar.contains(tester.getCenter(find.text('Save'))), isTrue);
+      await tester.tap(find.byTooltip('Close'), warnIfMissed: false);
+      await tester.tap(find.text('Save'), warnIfMissed: false);
+      await tester.pump();
+      expect(find.byType(ImageViewerScreen), viewerOpen);
+      expect(fakeRepo.saved, isEmpty);
+      await tester.pumpAndSettle();
+    });
+
+    chromeTest('l: the drag timing is unchanged (40 px moves the picture 40)', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      final a = await tester.startGesture(const Offset(192, 300));
+      await move(tester, a, const Offset(0, 40), steps: 4);
+      // 40.0 measured at 77434d1 for this same move.
+      expect(currentDy(tester), 40.0);
+      await a.up();
+      await tester.pumpAndSettle();
+    });
+
+    chromeTest(
+      'h: on macOS a tap hides the bars without a system call',
+      (tester) async {
+        await openViewer(tester);
+        await tapPicture(tester);
+        expectHidden(tester);
+        expect(modes, isEmpty);
+      },
+      platform: TargetPlatform.macOS,
+    );
+
+    chromeTest('i: onChromeHiddenChanged reports true then false', (
+      tester,
+    ) async {
+      final calls = <bool>[];
+      tester.view.physicalSize = const Size(384, 854);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ImageViewerScreen(
+            images: images,
+            initialIndex: 0,
+            directorySelector: FakeSelector('/out'),
+            repository: fakeRepo,
+            onClose: () {},
+            onChromeHiddenChanged: calls.add,
+          ),
+        ),
+      );
+      await tapPicture(tester);
+      await tapPicture(tester);
+      expect(calls, [true, false]);
     });
   });
 }

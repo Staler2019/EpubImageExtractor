@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -18,6 +21,7 @@ class ImageViewerScreen extends StatefulWidget {
     required this.directorySelector,
     required this.repository,
     this.onIndexChanged,
+    this.onChromeHiddenChanged,
     required this.onClose,
     this.showStrip = true,
   });
@@ -30,6 +34,9 @@ class ImageViewerScreen extends StatefulWidget {
   /// Called on every picture change.
   final ValueChanged<int>? onIndexChanged;
 
+  /// Called with true when a tap hides the bars, false when one shows them.
+  final ValueChanged<bool>? onChromeHiddenChanged;
+
   /// Whether the thumbnail strip is shown above the file details.
   final bool showStrip;
 
@@ -41,7 +48,7 @@ class ImageViewerScreen extends StatefulWidget {
 }
 
 class _ImageViewerScreenState extends State<ImageViewerScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const double _thumb = 56;
   static const double _thumbGap = 2;
   static const double _thumbStep = _thumb + _thumbGap;
@@ -58,6 +65,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   late final PageController _pages;
   late final ScrollController _strip;
   late final AnimationController _spring;
+  late final AnimationController _chrome;
 
   Size _box = Size.zero;
 
@@ -76,6 +84,13 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   TouchSession _session = TouchSession.idle;
   bool _stripDragging = false;
 
+  // chrome toggle: a tap is read from the raw pointers (no recognizer, so the
+  // scale gesture's start is not delayed)
+  bool _hidden = false;
+  Offset? _tapDown;
+  Duration? _tapDownTime;
+  bool _tapSpoiled = false;
+
   bool get _instant => MediaQuery.disableAnimationsOf(context);
 
   @override
@@ -91,10 +106,21 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
               _springFrom * (1 - Easing.standard.transform(_spring.value));
         });
       });
+    _chrome = AnimationController(vsync: this, duration: Durations.short4);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final d = _instant ? Duration.zero : Durations.short4;
+    _chrome.duration = d;
+    _chrome.reverseDuration = d;
   }
 
   @override
   void dispose() {
+    if (_hidden) _setSystemBars(hidden: false);
+    _chrome.dispose();
     _spring.dispose();
     _pages.dispose();
     _strip.dispose();
@@ -113,6 +139,68 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   }
 
   void _close() => widget.onClose();
+
+  // ---- chrome toggle ------------------------------------------------------
+
+  void _onPointerDown(PointerDownEvent e) {
+    _session = _session.pointerDown();
+    if (_session.downCount == 1) {
+      _tapDown = e.position;
+      _tapDownTime = e.timeStamp;
+      _tapSpoiled = false;
+    } else {
+      _tapSpoiled = true;
+    }
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    final down = _tapDown;
+    if (down != null && (e.position - down).distance > kTouchSlop) {
+      _tapSpoiled = true;
+    }
+  }
+
+  void _onPointerUp(PointerUpEvent e) {
+    _session = _session.pointerUp();
+    if (_session.downCount != 0) return;
+    final downTime = _tapDownTime;
+    if (!_tapSpoiled &&
+        downTime != null &&
+        e.timeStamp - downTime < kLongPressTimeout) {
+      _toggleChrome();
+    }
+    _tapSpoiled = true;
+  }
+
+  void _onPointerCancel(PointerCancelEvent e) {
+    _session = _session.pointerUp();
+    _tapSpoiled = true;
+  }
+
+  void _toggleChrome() {
+    setState(() => _hidden = !_hidden);
+    if (_instant) {
+      _chrome.value = _hidden ? 1 : 0;
+    } else if (_hidden) {
+      _chrome.forward();
+    } else {
+      _chrome.reverse();
+    }
+    _setSystemBars(hidden: _hidden);
+    widget.onChromeHiddenChanged?.call(_hidden);
+  }
+
+  void _setSystemBars({required bool hidden}) {
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        hidden ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      ),
+    );
+  }
 
   // ---- page helpers -------------------------------------------------------
 
@@ -195,6 +283,9 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       scale: _scale,
       multiTouched: _session.multiTouched,
     );
+    if (_mode == GestureMode.ignore || _mode == GestureMode.zoom) {
+      _tapSpoiled = true;
+    }
     _startScale = _scale;
     _lastFocal = d.localFocalPoint;
     _acc = Offset.zero;
@@ -224,6 +315,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         final decided = ViewerGestureLogic.decideAxis(_acc);
         if (decided == GestureMode.undecided) return;
         _mode = decided;
+        _tapSpoiled = true;
         if (decided == GestureMode.page && _acc.dx.abs() >= _acc.dy.abs()) {
           _jumpPixels(_pages.position.pixels - _acc.dx);
         } else if (decided == GestureMode.dismiss) {
@@ -344,7 +436,10 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   Widget build(BuildContext context) {
     return Theme(
       data: _theme,
-      child: Builder(builder: _buildThemed),
+      child: AnimatedBuilder(
+        animation: _chrome,
+        builder: (context, _) => Builder(builder: _buildThemed),
+      ),
     );
   }
 
@@ -355,6 +450,9 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     final bars = 1 - (f * 4).clamp(0.0, 1.0);
     final image = widget.images[_index];
 
+    final t = Easing.standard.transform(_chrome.value);
+    final barsOpacity = bars * (1 - t);
+
     return ScaffoldMessenger(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -363,19 +461,29 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
           color: Colors.black.withValues(alpha: 1 - f),
           child: Column(
             children: [
-              Opacity(
-                opacity: bars,
-                child: SafeArea(
-                  bottom: false,
-                  child: SizedBox(
-                    height: 56,
-                    child: Center(
-                      child: Text(
-                        'Image ${_index + 1} of ${widget.images.length}',
-                        style: TextStyle(
-                          color: cs.onSurfaceVariant,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
+              ClipRect(
+                key: const Key('viewer-top-bar'),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  heightFactor: 1 - t,
+                  child: IgnorePointer(
+                    ignoring: _hidden,
+                    child: Opacity(
+                      opacity: barsOpacity,
+                      child: SafeArea(
+                        bottom: false,
+                        child: SizedBox(
+                          height: 56,
+                          child: Center(
+                            child: Text(
+                              'Image ${_index + 1} of ${widget.images.length}',
+                              style: TextStyle(
+                                color: cs.onSurfaceVariant,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -383,20 +491,30 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
                 ),
               ),
               Expanded(child: _buildPictureArea(f)),
-              Opacity(
-                opacity: bars,
-                child: Container(
-                  color: cs.surfaceContainer,
-                  child: SafeArea(
-                    top: false,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (widget.showStrip) _buildStrip(cs, size.width),
-                        _buildMeta(cs, image),
-                        _buildBar(cs, image),
-                      ],
+              ClipRect(
+                key: const Key('viewer-bottom-bar'),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  heightFactor: 1 - t,
+                  child: IgnorePointer(
+                    ignoring: _hidden,
+                    child: Opacity(
+                      opacity: barsOpacity,
+                      child: Container(
+                        color: cs.surfaceContainer,
+                        child: SafeArea(
+                          top: false,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (widget.showStrip) _buildStrip(cs, size.width),
+                              _buildMeta(cs, image),
+                              _buildBar(cs, image),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -414,9 +532,10 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         _box = constraints.biggest;
         return Listener(
           behavior: HitTestBehavior.opaque,
-          onPointerDown: (_) => _session = _session.pointerDown(),
-          onPointerUp: (_) => _session = _session.pointerUp(),
-          onPointerCancel: (_) => _session = _session.pointerUp(),
+          onPointerDown: _onPointerDown,
+          onPointerMove: _onPointerMove,
+          onPointerUp: _onPointerUp,
+          onPointerCancel: _onPointerCancel,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onScaleStart: _onStart,
