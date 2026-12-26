@@ -19,6 +19,9 @@ class ImageViewerScreen extends StatefulWidget {
     required this.directorySelector,
     required this.repository,
     this.onIndexChanged,
+    this.showStrip = true,
+    this.useHero = true,
+    this.onClose,
   });
 
   final List<BookImage> images;
@@ -28,6 +31,17 @@ class ImageViewerScreen extends StatefulWidget {
 
   /// Called on every picture change.
   final ValueChanged<int>? onIndexChanged;
+
+  /// Whether the thumbnail strip is shown above the file details.
+  final bool showStrip;
+
+  /// Whether each page is wrapped in a [Hero] for the route flight. An
+  /// embedded pane shares its route with the grid, so it turns this off.
+  final bool useHero;
+
+  /// Called to close the viewer (Close button, drag-down release). When null
+  /// the viewer pops its route.
+  final VoidCallback? onClose;
 
   @override
   State<ImageViewerScreen> createState() => _ImageViewerScreenState();
@@ -94,6 +108,26 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(ImageViewerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialIndex != oldWidget.initialIndex) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || widget.initialIndex == _index) return;
+        _goTo(widget.initialIndex, notify: false);
+      });
+    }
+  }
+
+  void _close() {
+    final onClose = widget.onClose;
+    if (onClose != null) {
+      onClose();
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
+
   // ---- page helpers -------------------------------------------------------
 
   void _jumpPixels(double pixels) {
@@ -101,14 +135,14 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     _pages.jumpTo(pixels.clamp(p.minScrollExtent, p.maxScrollExtent));
   }
 
-  void _setIndex(int i) {
+  void _setIndex(int i, {bool notify = true}) {
     if (i == _index) return;
     setState(() {
       _index = i;
       _scale = 1;
       _offset = Offset.zero;
     });
-    widget.onIndexChanged?.call(i);
+    if (notify) widget.onIndexChanged?.call(i);
     if (!_stripDragging && _strip.hasClients) {
       final target = i * _thumbStep;
       if (_instant) {
@@ -131,13 +165,13 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     }
   }
 
-  void _goTo(int i) {
+  void _goTo(int i, {bool notify = true}) {
     if ((i - _index).abs() > 1) {
       _pages.jumpToPage(i);
     } else {
       _animateToPage(i);
     }
-    _setIndex(i);
+    _setIndex(i, notify: notify);
   }
 
   void _releasePage(double movedPx, double velocityX) {
@@ -270,7 +304,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         }
       case GestureMode.dismiss:
         if (ViewerGestureLogic.dismissRelease(_dragDy, v.dy)) {
-          Navigator.of(context).pop();
+          _close();
         } else {
           _springBack();
         }
@@ -373,7 +407,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _buildStrip(cs, size.width),
+                        if (widget.showStrip) _buildStrip(cs, size.width),
                         _buildMeta(cs, image),
                         _buildBar(cs, image),
                       ],
@@ -407,22 +441,22 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
               physics: const NeverScrollableScrollPhysics(),
               itemCount: widget.images.length,
               itemBuilder: (context, i) {
-                Widget child = Hero(
-                  tag: imageHeroTag(i),
-                  child: Image.memory(
-                    widget.images[i].data,
-                    fit: BoxFit.contain,
-                    width: double.infinity,
-                    height: double.infinity,
-                    errorBuilder: (context, error, stackTrace) => const Center(
-                      child: Icon(
-                        Icons.broken_image,
-                        size: 64,
-                        color: Colors.red,
-                      ),
+                Widget child = Image.memory(
+                  widget.images[i].data,
+                  fit: BoxFit.contain,
+                  width: double.infinity,
+                  height: double.infinity,
+                  errorBuilder: (context, error, stackTrace) => const Center(
+                    child: Icon(
+                      Icons.broken_image,
+                      size: 64,
+                      color: Colors.red,
                     ),
                   ),
                 );
+                if (widget.useHero) {
+                  child = Hero(tag: imageHeroTag(i), child: child);
+                }
                 if (i == _index) {
                   final s = _scale * (1 - f * 0.3);
                   child = Transform(
@@ -525,7 +559,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
               color: cs.onSurface,
               icon: const Icon(Icons.close),
               tooltip: 'Close',
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: _close,
             ),
             IconButton(
               color: cs.onSurface,

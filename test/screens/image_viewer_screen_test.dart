@@ -542,4 +542,114 @@ void main() {
       expect(fade.opacity.value, 1);
     });
   });
+
+  group('embedded', () {
+    var closed = 0;
+    final notified = <int>[];
+
+    Widget host({
+      int initialIndex = 0,
+      bool showStrip = true,
+      bool useHero = true,
+      VoidCallback? onClose,
+    }) {
+      return MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(title: const Text('HOST')),
+          body: ImageViewerScreen(
+            images: images,
+            initialIndex: initialIndex,
+            directorySelector: FakeSelector('/out'),
+            repository: fakeRepo,
+            showStrip: showStrip,
+            useHero: useHero,
+            onClose: onClose,
+            onIndexChanged: notified.add,
+          ),
+        ),
+      );
+    }
+
+    Future<void> pumpHost(WidgetTester tester, Widget w) async {
+      tester.view.physicalSize = const Size(384, 854);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      closed = 0;
+      notified.clear();
+      await tester.pumpWidget(w);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('showStrip false hides the thumbnail strip', (tester) async {
+      await pumpHost(tester, host(showStrip: false));
+      expect(find.byKey(const Key('viewer-thumb-0')), findsNothing);
+    });
+
+    testWidgets('showStrip defaults to showing it', (tester) async {
+      await pumpHost(tester, host());
+      expect(find.byKey(const Key('viewer-thumb-0')), findsOneWidget);
+    });
+
+    testWidgets('useHero false builds no Hero', (tester) async {
+      await pumpHost(tester, host(useHero: false));
+      expect(find.byType(Hero), findsNothing);
+    });
+
+    testWidgets('useHero defaults to wrapping pages in a Hero', (tester) async {
+      await pumpHost(tester, host());
+      expect(find.byType(Hero), findsWidgets);
+    });
+
+    testWidgets('Close calls onClose once and stays on the route', (
+      tester,
+    ) async {
+      await pumpHost(tester, host(onClose: () => closed++));
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(closed, 1);
+      expect(find.text('HOST'), findsOneWidget);
+      expect(find.byType(ImageViewerScreen), findsOneWidget);
+    });
+
+    testWidgets('drag-down 200 dp calls onClose once', (tester) async {
+      await pumpHost(tester, host(onClose: () => closed++));
+      final a = await tester.startGesture(const Offset(192, 300));
+      await move(tester, a, const Offset(0, 200));
+      await tester.pump(const Duration(milliseconds: 300));
+      await a.up();
+      await tester.pumpAndSettle();
+      expect(closed, 1);
+      expect(find.text('HOST'), findsOneWidget);
+    });
+
+    testWidgets('initialIndex 0 to 2 jumps after one extra pump', (
+      tester,
+    ) async {
+      await pumpHost(tester, host());
+      await tester.pumpWidget(host(initialIndex: 2));
+      await tester.pump();
+      expect(find.text('Image 3 of 3'), findsOneWidget);
+      expect(notified, isEmpty);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('initialIndex 0 to 1 slides over 300 ms', (tester) async {
+      await pumpHost(tester, host());
+      await tester.pumpWidget(host(initialIndex: 1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.text('Image 2 of 3'), findsOneWidget);
+      expect(pagePixels(tester), 384);
+      expect(notified, isEmpty);
+    });
+
+    testWidgets('Next still reports the change once', (tester) async {
+      await pumpHost(tester, host());
+      await tester.tap(find.byTooltip('Next image'));
+      await tester.pumpAndSettle();
+      expect(notified, [1]);
+    });
+  });
 }
