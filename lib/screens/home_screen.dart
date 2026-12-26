@@ -85,6 +85,8 @@ class HomeScreen extends HookConsumerWidget {
     final gridProbe = useMemoized(ImageGridProbe.new);
     // The remembered zoom level; each screen class shows its own count.
     final level = ref.watch(galleryZoomLevelProvider);
+    void setLevel(int l) =>
+        ref.read(galleryZoomLevelProvider.notifier).setLevel(l);
 
     return UpdatePrompt(
       child: Stack(
@@ -109,7 +111,11 @@ class HomeScreen extends HookConsumerWidget {
                     closedColumns: galleryColumnLevels(
                       Responsive.of(context),
                     )[level],
+                    closedColumnLevels: galleryColumnLevels(
+                      Responsive.of(context),
+                    ),
                     openColumns: phoneColumnLevels[level],
+                    onLevelChanged: setLevel,
                     cacheImageWidth: Responsive.imageCacheWidth(context),
                     repository: repository,
                     shownIndex: shown.value,
@@ -126,6 +132,7 @@ class HomeScreen extends HookConsumerWidget {
                     onShow: show,
                     gridProbe: gridProbe,
                     level: level,
+                    onLevelChanged: setLevel,
                   ),
             bottomNavigationBar: Responsive.isPhone(context)
                 ? _PhoneActionBar(
@@ -479,6 +486,7 @@ class _PhoneBody extends HookConsumerWidget {
     required this.onShow,
     required this.gridProbe,
     required this.level,
+    required this.onLevelChanged,
   });
 
   final BookModel? selectedEpub;
@@ -496,6 +504,9 @@ class _PhoneBody extends HookConsumerWidget {
 
   /// The gallery's zoom level.
   final int level;
+
+  /// Called with the new zoom level after a pinch on the gallery.
+  final ValueChanged<int> onLevelChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -549,6 +560,8 @@ class _PhoneBody extends HookConsumerWidget {
                 crossAxisCount: galleryColumnLevels(
                   Responsive.of(context),
                 )[level],
+                columnLevels: galleryColumnLevels(Responsive.of(context)),
+                onLevelChanged: onLevelChanged,
                 cacheImageWidth: Responsive.imageCacheWidth(context),
                 repository: ref.read(epubRepositoryProvider),
                 onOpen: onShow,

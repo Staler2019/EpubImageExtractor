@@ -364,6 +364,43 @@ void main() {
       expect(_pane, findsOneWidget);
       expect(_perRow(tester), 4);
     });
+
+    testWidgets('(c) a pinch on the split gallery changes the shared level', (
+      tester,
+    ) async {
+      await pumpZoomHome(tester, _landscape, storedLevel: 0);
+      await tester.tap(find.bySemanticsLabel('Open image 1'));
+      await tester.pumpAndSettle();
+      expect(_pane, findsOneWidget);
+      final gallery = tester.getRect(find.byType(GridView));
+      final center = Offset(gallery.center.dx, gallery.top + 300);
+      final g1 = await tester.startGesture(
+        center - const Offset(50, 0),
+        pointer: 1,
+      );
+      final g2 = await tester.startGesture(
+        center + const Offset(50, 0),
+        pointer: 2,
+      );
+      await tester.pump();
+      await g1.moveTo(center - const Offset(30, 0));
+      await g2.moveTo(center + const Offset(30, 0));
+      await tester.pump();
+      await g2.up();
+      await g1.up();
+      await tester.pumpAndSettle();
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getInt('gallery_zoom_level'), 1);
+
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      // The close reports dismissed only once its time is past the 200 ms
+      // (animation_controller.dart: isDone is `t > duration`), one more
+      // millisecond.
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(_perRow(tester), 7);
+    });
   });
 }
 

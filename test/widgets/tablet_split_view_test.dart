@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
+import 'package:epud_image_extractor/utils/gallery_zoom.dart';
 import 'package:epud_image_extractor/utils/hero_rect.dart';
 import 'package:epud_image_extractor/widgets/image_grid.dart';
 import 'package:epud_image_extractor/widgets/tablet_split_view.dart';
@@ -1042,6 +1043,8 @@ void main() {
       WidgetTester tester, {
       required int closedColumns,
       required int openColumns,
+      List<int> closedColumnLevels = const [],
+      ValueChanged<int>? onLevelChanged,
     }) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1;
@@ -1053,6 +1056,8 @@ void main() {
               images: many,
               closedColumns: closedColumns,
               openColumns: openColumns,
+              closedColumnLevels: closedColumnLevels,
+              onLevelChanged: onLevelChanged,
             ),
           ),
         ),
@@ -1070,6 +1075,40 @@ void main() {
       expect(_perRow(tester), 4);
       await tester.pumpAndSettle();
       expect(_perRow(tester), 4);
+    });
+
+    testWidgets('(b) the open gallery pinches with the phone levels', (
+      tester,
+    ) async {
+      final changes = <int>[];
+      await pumpZoom(
+        tester,
+        closedColumns: 5,
+        openColumns: 3,
+        closedColumnLevels: const [5, 7, 12],
+        onLevelChanged: changes.add,
+      );
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      final gallery = tester.getRect(find.byType(GridView));
+      final center = Offset(gallery.center.dx, gallery.top + 300);
+      final g1 = await tester.startGesture(
+        center - const Offset(50, 0),
+        pointer: 1,
+      );
+      final g2 = await tester.startGesture(
+        center + const Offset(50, 0),
+        pointer: 2,
+      );
+      await tester.pump();
+      await g1.moveTo(center - const Offset(30, 0));
+      await g2.moveTo(center + const Offset(30, 0));
+      await tester.pump();
+      await g2.up();
+      await g1.up();
+      await tester.pumpAndSettle();
+      expect(changes, [snapZoomLevel(phoneColumnLevels, 3, 0.6)]);
+      expect(changes, [1]);
     });
   });
 }
@@ -1151,11 +1190,15 @@ class _ZoomSplitHost extends StatefulWidget {
     required this.images,
     required this.closedColumns,
     required this.openColumns,
+    required this.closedColumnLevels,
+    required this.onLevelChanged,
   });
 
   final List<BookImage> images;
   final int closedColumns;
   final int openColumns;
+  final List<int> closedColumnLevels;
+  final ValueChanged<int>? onLevelChanged;
 
   @override
   State<_ZoomSplitHost> createState() => _ZoomSplitHostState();
@@ -1174,6 +1217,8 @@ class _ZoomSplitHostState extends State<_ZoomSplitHost> {
       emptyState: const Text('EMPTY'),
       closedColumns: widget.closedColumns,
       openColumns: widget.openColumns,
+      closedColumnLevels: widget.closedColumnLevels,
+      onLevelChanged: widget.onLevelChanged,
       cacheImageWidth: 100,
       shownIndex: shown,
       onShow: (i) => setState(() => shown = i),

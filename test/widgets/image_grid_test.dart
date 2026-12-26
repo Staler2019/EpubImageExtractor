@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
+import 'package:epud_image_extractor/utils/gallery_zoom.dart';
 import 'package:epud_image_extractor/widgets/image_grid.dart';
 
 void main() {
@@ -427,6 +428,315 @@ void main() {
       expect(probe.cellRect(0), isNotNull);
     });
   });
+
+  group('pinch', () {
+    final sixty = [
+      for (var i = 1; i <= 60; i++)
+        BookImage(
+          id: 'image$i',
+          name: 'test_image$i.jpg',
+          mimeType: 'image/jpeg',
+          data: Uint8List.fromList([1, 2, 3, 4]),
+        ),
+    ];
+    final hostKey = GlobalKey<_PinchHostState>();
+    final transform = find.byKey(const Key('gallery-pinch-transform'));
+
+    Future<_PinchHostState> pumpPinch(
+      WidgetTester tester, {
+      List<int> levels = const [3, 4, 7],
+      bool disableAnimations = false,
+    }) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: _PinchHost(
+              key: hostKey,
+              images: sixty,
+              levels: levels,
+              disableAnimations: disableAnimations,
+            ),
+          ),
+        ),
+      );
+      return hostKey.currentState!;
+    }
+
+    Rect cell(WidgetTester tester, int index) =>
+        tester.getRect(find.bySemanticsLabel('Open image ${index + 1}'));
+
+    Matrix4 pinchMatrix(WidgetTester tester) =>
+        tester.widget<Transform>(transform).transform;
+
+    ScrollPosition position(WidgetTester tester) =>
+        tester.state<ScrollableState>(find.byType(Scrollable)).position;
+
+    /// Puts two fingers [start] apart around [center], then moves them
+    /// symmetrically to [end] apart.
+    Future<(TestGesture, TestGesture)> pinch(
+      WidgetTester tester,
+      Offset center,
+      double start,
+      double end,
+    ) async {
+      final g1 = await tester.startGesture(
+        center - Offset(start / 2, 0),
+        pointer: 1,
+      );
+      final g2 = await tester.startGesture(
+        center + Offset(start / 2, 0),
+        pointer: 2,
+      );
+      await tester.pump();
+      await g1.moveTo(center - Offset(end / 2, 0));
+      await g2.moveTo(center + Offset(end / 2, 0));
+      await tester.pump();
+      return (g1, g2);
+    }
+
+    testWidgets('(a) the grid scales with the fingers about their midpoint '
+        'and snaps on release', (tester) async {
+      final host = await pumpPinch(tester);
+      const center = Offset(195, 400);
+      final (g1, g2) = await pinch(tester, center, 100, 78);
+      final m = pinchMatrix(tester);
+      expect(m.entry(0, 0), closeTo(0.78, 0.01));
+      final mapped = MatrixUtils.transformPoint(m, center);
+      expect(mapped.dx, closeTo(center.dx, 0.01));
+      expect(mapped.dy, closeTo(center.dy, 0.01));
+
+      await g2.up();
+      await g1.up();
+      await tester.pump();
+      expect(host.changes, [1]);
+      expect(host.opened, isEmpty);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(cell(tester, 3).top, closeTo(cell(tester, 0).top, 0.5));
+      expect(cell(tester, 4).top, greaterThan(cell(tester, 0).top + 10));
+      expect(host.opened, isEmpty);
+    });
+
+    testWidgets('(b) two fingers moving together do not scroll', (
+      tester,
+    ) async {
+      await pumpPinch(tester);
+      position(tester).jumpTo(400);
+      await tester.pump();
+      final g1 = await tester.startGesture(const Offset(150, 300), pointer: 1);
+      final g2 = await tester.startGesture(const Offset(250, 300), pointer: 2);
+      await tester.pump();
+      for (var i = 0; i < 5; i++) {
+        await g1.moveBy(const Offset(0, 10));
+        await g2.moveBy(const Offset(0, 10));
+        await tester.pump();
+      }
+      expect(position(tester).pixels, 400);
+      await g1.up();
+      await g2.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('(c) a two-finger touch never opens a cell', (tester) async {
+      final host = await pumpPinch(tester);
+      var g1 = await tester.startGesture(const Offset(40, 60), pointer: 1);
+      var g2 = await tester.startGesture(const Offset(90, 60), pointer: 2);
+      await tester.pump();
+      await g2.up();
+      await g1.up();
+      await tester.pumpAndSettle();
+      expect(host.opened, isEmpty);
+
+      g1 = await tester.startGesture(const Offset(40, 60), pointer: 3);
+      g2 = await tester.startGesture(const Offset(90, 60), pointer: 4);
+      await tester.pump();
+      await g1.up();
+      await g2.up();
+      await tester.pumpAndSettle();
+      expect(host.opened, isEmpty);
+
+      await tester.tapAt(const Offset(64, 64));
+      await tester.pumpAndSettle();
+      expect(host.opened, [0]);
+      expect(host.changes, isEmpty);
+    });
+
+    testWidgets('(d) the scale is bounded by the first and last level', (
+      tester,
+    ) async {
+      final host = await pumpPinch(tester);
+      const center = Offset(195, 400);
+      final (g1, g2) = await pinch(tester, center, 100, 20);
+      expect(pinchMatrix(tester).entry(0, 0), closeTo(3 / 7, 0.01));
+      await g1.moveTo(center - const Offset(100, 0));
+      await g2.moveTo(center + const Offset(100, 0));
+      await tester.pump();
+      expect(pinchMatrix(tester).entry(0, 0), closeTo(1.0, 0.01));
+      await g1.up();
+      await g2.up();
+      await tester.pumpAndSettle();
+      expect(host.changes, isEmpty);
+    });
+
+    testWidgets('(e) a small pinch springs back to the same level', (
+      tester,
+    ) async {
+      final host = await pumpPinch(tester);
+      final (g1, g2) = await pinch(tester, const Offset(195, 400), 100, 95);
+      await g2.up();
+      await g1.up();
+      await tester.pump();
+      expect(host.changes, isEmpty);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(pinchMatrix(tester), Matrix4.identity());
+      expect(cell(tester, 2).top, closeTo(cell(tester, 0).top, 0.5));
+      expect(cell(tester, 3).top, greaterThan(cell(tester, 0).top + 10));
+    });
+
+    /// Scrolls to 400 and pinches cell 13 to 0.78; returns the cell's rect
+    /// before the pinch and the focal.
+    Future<(Rect, Offset)> pinchCell13(WidgetTester tester) async {
+      position(tester).jumpTo(400);
+      await tester.pump();
+      final before = cell(tester, 13);
+      final focal = before.center;
+      final (g1, g2) = await pinch(tester, focal, 100, 78);
+      await g2.up();
+      await g1.up();
+      return (before, focal);
+    }
+
+    testWidgets('(f) the row under the fingers keeps its height on release', (
+      tester,
+    ) async {
+      final host = await pumpPinch(tester);
+      final (before, focal) = await pinchCell13(tester);
+      await tester.pump();
+      expect(host.changes, [1]);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        cell(tester, 13).top,
+        closeTo(pinchedRect(before, focal, 0.78).top, 0.5),
+      );
+    });
+
+    testWidgets('(g) the cells move to their new place over 300 ms', (
+      tester,
+    ) async {
+      await pumpPinch(tester);
+      final (before, focal) = await pinchCell13(tester);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      final mid = cell(tester, 13);
+      await tester.pump(const Duration(milliseconds: 150));
+      final after = cell(tester, 13);
+      final expected = Rect.lerp(
+        pinchedRect(before, focal, 0.78),
+        after,
+        Easing.standard.transform(0.5),
+      )!;
+      expect(mid.left, closeTo(expected.left, 0.5));
+      expect(mid.top, closeTo(expected.top, 0.5));
+      expect(mid.width, closeTo(expected.width, 0.5));
+      expect(mid.height, closeTo(expected.height, 0.5));
+    });
+
+    testWidgets('(h) with animations off the cells land at once', (
+      tester,
+    ) async {
+      final host = await pumpPinch(tester, disableAnimations: true);
+      final (before, focal) = await pinchCell13(tester);
+      await tester.pump();
+      expect(host.changes, [1]);
+      final first = cell(tester, 13);
+      await tester.pump(const Duration(milliseconds: 300));
+      final last = cell(tester, 13);
+      expect(first.left, closeTo(last.left, 0.5));
+      expect(first.top, closeTo(last.top, 0.5));
+      expect(first.width, closeTo(last.width, 0.5));
+      expect(first.top, closeTo(pinchedRect(before, focal, 0.78).top, 0.5));
+    });
+
+    testWidgets('(i) one finger still scrolls', (tester) async {
+      final host = await pumpPinch(tester);
+      await tester.dragFrom(const Offset(195, 600), const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(position(tester).pixels, greaterThan(0));
+      expect(host.changes, isEmpty);
+    });
+
+    testWidgets('(j) a cancelled pinch springs back without a level change', (
+      tester,
+    ) async {
+      final host = await pumpPinch(tester);
+      final (g1, g2) = await pinch(tester, const Offset(195, 400), 100, 78);
+      await g1.cancel();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(host.changes, isEmpty);
+      expect(pinchMatrix(tester), Matrix4.identity());
+      await g2.up();
+      await tester.pumpAndSettle();
+      expect(host.changes, isEmpty);
+    });
+
+    testWidgets('(k) without levels a pinch does nothing', (tester) async {
+      final host = await pumpPinch(tester, levels: const []);
+      final (g1, g2) = await pinch(tester, const Offset(195, 400), 100, 78);
+      for (final t in tester.widgetList<Transform>(transform)) {
+        expect(t.transform.entry(0, 0), 1);
+      }
+      await g1.up();
+      await g2.up();
+      await tester.pumpAndSettle();
+      expect(host.changes, isEmpty);
+    });
+  });
 }
 
 void _ignore(int index) {}
+
+/// Holds the zoom level the way the home screen does and records the grid's
+/// callbacks.
+class _PinchHost extends StatefulWidget {
+  const _PinchHost({
+    super.key,
+    required this.images,
+    required this.levels,
+    required this.disableAnimations,
+  });
+
+  final List<BookImage> images;
+  final List<int> levels;
+  final bool disableAnimations;
+
+  @override
+  State<_PinchHost> createState() => _PinchHostState();
+}
+
+class _PinchHostState extends State<_PinchHost> {
+  int level = 0;
+  final changes = <int>[];
+  final opened = <int>[];
+
+  @override
+  Widget build(BuildContext context) {
+    return MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(disableAnimations: widget.disableAnimations),
+      child: ImageGrid(
+        images: widget.images,
+        crossAxisCount: widget.levels.isEmpty ? 3 : widget.levels[level],
+        columnLevels: widget.levels,
+        onLevelChanged: (l) {
+          changes.add(l);
+          setState(() => level = l);
+        },
+        onOpen: opened.add,
+      ),
+    );
+  }
+}

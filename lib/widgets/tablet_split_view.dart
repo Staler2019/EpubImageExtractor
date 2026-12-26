@@ -6,6 +6,7 @@ import '../models/book_model.dart';
 import '../repositories/epub_repository.dart';
 import '../screens/image_viewer_screen.dart';
 import '../services/directory_selector.dart';
+import '../utils/gallery_zoom.dart';
 import '../utils/responsive.dart';
 import '../utils/split_view_geometry.dart';
 import 'hero_flight.dart';
@@ -32,6 +33,8 @@ class TabletSplitView extends StatefulWidget {
     required this.emptyState,
     required this.closedColumns,
     this.openColumns = 3,
+    this.closedColumnLevels = const [],
+    this.onLevelChanged,
     required this.cacheImageWidth,
     required this.onShow,
     required this.onClose,
@@ -63,6 +66,15 @@ class TabletSplitView extends StatefulWidget {
   /// Gallery columns while the split view is open: the narrow left gallery
   /// shows the phone count of the current zoom level.
   final int openColumns;
+
+  /// The column count of each zoom level while closed. When not empty the
+  /// gallery can be pinched: closed with these levels, open with the phone
+  /// set ([phoneColumnLevels]). When empty the pinch is off.
+  final List<int> closedColumnLevels;
+
+  /// Called with the new level when a pinch on the gallery snaps to another
+  /// level.
+  final ValueChanged<int>? onLevelChanged;
 
   /// Cache width hint for gallery thumbnails (pixels).
   final int cacheImageWidth;
@@ -474,6 +486,12 @@ class _TabletSplitViewState extends State<TabletSplitView>
               crossAxisCount: _open == null
                   ? widget.closedColumns
                   : widget.openColumns,
+              columnLevels: _open == null
+                  ? widget.closedColumnLevels
+                  : (widget.closedColumnLevels.isEmpty
+                        ? const []
+                        : phoneColumnLevels),
+              onLevelChanged: widget.onLevelChanged,
               cacheImageWidth: widget.cacheImageWidth,
               directorySelector: widget.directorySelector,
               repository: widget.repository,
