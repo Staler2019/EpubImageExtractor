@@ -79,3 +79,6 @@ the bars (使用者裁定：「一起收起」, asked for the collapsed state's 
 button; the expanded state's Collapse gallery button follows the same rule).
 Drag-down still closes while hidden (使用者裁定：「可以」). A rotation that switches
 between the layer and the split view starts the new layout with the bars shown.
+A tap on a zoomed picture toggles the bars too, as long as the finger does not
+move; a tap that starts inside the system back-gesture inset does not toggle
+(使用者裁定：「放大後也能點」).
