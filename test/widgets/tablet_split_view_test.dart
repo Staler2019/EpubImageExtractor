@@ -1,7 +1,7 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
@@ -748,6 +748,98 @@ void main() {
     );
     expect(find.text('EMPTY'), findsOneWidget);
     expect(find.byType(ImageGrid), findsNothing);
+  });
+
+  group('chrome toggle', () {
+    setUp(() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            return null;
+          });
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    double handleOpacity(WidgetTester tester) => tester
+        .widget<FadeTransition>(
+          find.descendant(of: _handle, matching: find.byType(FadeTransition)),
+        )
+        .opacity
+        .value;
+
+    Future<void> tapPane(WidgetTester tester) async {
+      await tester.tapAt(tester.getCenter(find.byType(PageView)));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> open1(WidgetTester tester) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('(a) a tap on the pane picture hides the handle', (
+      tester,
+    ) async {
+      await open1(tester);
+      expect(handleOpacity(tester), 1);
+      await tapPane(tester);
+      expect(handleOpacity(tester), 0);
+      await tester.tap(find.byTooltip('Collapse gallery'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Collapse gallery'), findsOneWidget);
+      expect(_galleryLeft(tester), 0);
+    });
+
+    testWidgets('(b) a second tap shows the handle again', (tester) async {
+      await open1(tester);
+      await tapPane(tester);
+      await tapPane(tester);
+      expect(handleOpacity(tester), 1);
+      await tester.tap(find.byTooltip('Collapse gallery'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Expand gallery'), findsOneWidget);
+    });
+
+    testWidgets('(c) collapsed, a tap hides the expand handle', (tester) async {
+      await open1(tester);
+      await tester.tap(find.byTooltip('Collapse gallery'));
+      await tester.pumpAndSettle();
+      await tapPane(tester);
+      expect(handleOpacity(tester), 0);
+      await tester.tap(find.byTooltip('Expand gallery'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Expand gallery'), findsOneWidget);
+      expect(_galleryLeft(tester), -421);
+    });
+
+    testWidgets('(d) drag-down closes while hidden; reopening shows it', (
+      tester,
+    ) async {
+      await open1(tester);
+      await tapPane(tester);
+      await _dragDown(tester, 150);
+      expect(find.byType(ImageViewerScreen), findsNothing);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      expect(handleOpacity(tester), 1);
+      expect(find.byTooltip('Close'), findsOneWidget);
+    });
+
+    testWidgets('(e) the host clearing the index resets the handle', (
+      tester,
+    ) async {
+      await open1(tester);
+      await tapPane(tester);
+      _host.show(null);
+      await tester.pumpAndSettle();
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      expect(handleOpacity(tester), 1);
+    });
   });
 }
 

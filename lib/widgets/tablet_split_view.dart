@@ -99,6 +99,9 @@ class _TabletSplitViewState extends State<TabletSplitView>
 
   int _scrollRequest = 0;
 
+  /// The pane's bars are hidden by a tap on its picture; the handle follows.
+  bool _chromeHidden = false;
+
   @override
   void initState() {
     super.initState();
@@ -161,6 +164,7 @@ class _TabletSplitViewState extends State<TabletSplitView>
   /// Closes at once, without the animation.
   void _reset() {
     _open = _requested = null;
+    _chromeHidden = false;
     _controller.value = 0;
     _collapse.value = 0;
   }
@@ -177,7 +181,10 @@ class _TabletSplitViewState extends State<TabletSplitView>
       // The first post-frame scroll ran at the still-wide width.
       setState(() => _scrollRequest++);
     } else if (status == AnimationStatus.dismissed && _open != null) {
-      setState(() => _open = _requested = null);
+      setState(() {
+        _open = _requested = null;
+        _chromeHidden = false;
+      });
       _collapse.value = 0;
     }
   }
@@ -320,6 +327,7 @@ class _TabletSplitViewState extends State<TabletSplitView>
               initialIndex: _requested ?? open,
               showStrip: false,
               onClose: _close,
+              onChromeHiddenChanged: (h) => setState(() => _chromeHidden = h),
               onIndexChanged: (i) {
                 setState(() => _open = _requested = i);
                 widget.onShow(i);
@@ -335,16 +343,28 @@ class _TabletSplitViewState extends State<TabletSplitView>
             top: 0,
             bottom: 0,
             width: SplitViewGeometry.handleSize,
-            child: Center(
-              child: IconButton.filledTonal(
-                style: IconButton.styleFrom(
-                  fixedSize: const Size.square(SplitViewGeometry.handleSize),
-                ),
-                tooltip: _collapsed ? 'Expand gallery' : 'Collapse gallery',
-                onPressed: _toggleCollapse,
-                icon: Transform.rotate(
-                  angle: math.pi * _collapseProgress.value,
-                  child: const Icon(Icons.chevron_left),
+            child: IgnorePointer(
+              ignoring: _chromeHidden,
+              child: AnimatedOpacity(
+                opacity: _chromeHidden ? 0 : 1,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : Durations.short4,
+                curve: Easing.standard,
+                child: Center(
+                  child: IconButton.filledTonal(
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size.square(
+                        SplitViewGeometry.handleSize,
+                      ),
+                    ),
+                    tooltip: _collapsed ? 'Expand gallery' : 'Collapse gallery',
+                    onPressed: _toggleCollapse,
+                    icon: Transform.rotate(
+                      angle: math.pi * _collapseProgress.value,
+                      child: const Icon(Icons.chevron_left),
+                    ),
+                  ),
                 ),
               ),
             ),
