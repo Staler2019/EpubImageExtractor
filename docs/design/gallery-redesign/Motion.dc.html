@@ -32,7 +32,8 @@ th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px sol
       <tr><td>往下拖</td><td>拖曳中：圖片跟手指走並縮小，背景透明度隨距離降低、上下列淡出。放開關閉：接「Close」的縮回動畫；放開不關：彈回原位</td><td>跟手；彈回 300 ms</td><td>彈回 standard</td></tr>
       <tr><td>左右滑換張</td><td>整頁跟手指水平移動，放開後吸附到上一張／下一張</td><td>跟手</td><td>PageView 預設</td></tr>
       <tr><td>按 上一張／下一張</td><td>整頁水平滑動到相鄰那張</td><td>300 ms</td><td>easeInOut（沿用）</td></tr>
-      <tr><td>點縮圖列</td><td>整頁水平滑動到那張；縮圖列同時捲到讓目前這張置中，外框移到新那格</td><td>300 ms</td><td>easeInOut</td></tr>
+      <tr><td>拖動縮圖列</td><td>拖動時大圖即時切換；放開後縮圖列對齊目前那格</td><td>200 ms</td><td>standard</td></tr>
+      <tr><td>點縮圖列</td><td>相鄰那張：整頁水平滑動；隔超過一張：直接跳到那張。縮圖列同時捲到讓目前這張置中，外框移到新那格</td><td>300 ms</td><td>easeInOut</td></tr>
       <tr><td colspan="4" style="font-weight: 500; color: #36618e">平板</td></tr>
       <tr><td>點格子 → 分割檢視</td><td>側欄向左滑出；圖庫寬度縮到 420、改 3 欄；右側黑底區塊從右滑入；被點的縮圖放大進右側（Hero）；標題列向上收起</td><td>400 ms</td><td>emphasizedDecelerate</td></tr>
       <tr><td>Close／往下拖放開</td><td>反向：大圖縮回左側目前那格，右側區塊向右滑出，圖庫展開回原寬，側欄與標題列滑回</td><td>200 ms</td><td>emphasizedAccelerate</td></tr>

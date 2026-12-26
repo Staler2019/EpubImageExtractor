@@ -18,3 +18,8 @@ not as standalone pages; read them as the source of drawn values.
 
 Amendment after approval: the save button label is `Save All` (was
 `Save All Images`) on Main and Tablet.
+
+Amendment (U5): dragging the thumbnail strip changes the picture live and the
+centre cell is always the current one (user ruling: drag = switch); a
+one-finger start inside the system back-gesture inset is ignored so an Android
+edge back swipe closes the viewer without first changing the picture.
