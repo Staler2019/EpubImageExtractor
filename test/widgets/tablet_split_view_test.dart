@@ -1,0 +1,410 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:epud_image_extractor/models/book_model.dart';
+import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
+import 'package:epud_image_extractor/widgets/image_grid.dart';
+import 'package:epud_image_extractor/widgets/tablet_split_view.dart';
+
+List<BookImage> _makeImages() => [
+  for (var i = 1; i <= 3; i++)
+    BookImage(
+      id: 'image$i',
+      name: 'test_image$i.jpg',
+      mimeType: 'image/jpeg',
+      data: Uint8List.fromList([1, 2, 3, 4]),
+    ),
+];
+
+final _images = _makeImages();
+
+Future<void> _pump(
+  WidgetTester tester, {
+  Size size = const Size(1280, 800),
+  List<BookImage>? images,
+  bool disableAnimations = false,
+  double sidebarWidth = 300,
+  int closedColumns = 4,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(disableAnimations: disableAnimations),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: TabletSplitView(
+          title: 'Split title',
+          sidebar: const Text('SIDEBAR'),
+          sidebarWidth: sidebarWidth,
+          images: images ?? _images,
+          emptyState: const Text('EMPTY'),
+          closedColumns: closedColumns,
+          cacheImageWidth: 100,
+        ),
+      ),
+    ),
+  );
+}
+
+Finder _cell(int n) => find.bySemanticsLabel('Open image $n');
+
+Finder _ring(WidgetTester tester, int n) {
+  final primary = Theme.of(
+    tester.element(find.byType(GridView)),
+  ).colorScheme.primary;
+  return find.descendant(
+    of: _cell(n),
+    matching: find.byWidgetPredicate((w) {
+      if (w is! Container) return false;
+      final d = w.foregroundDecoration;
+      if (d is! BoxDecoration) return false;
+      final b = d.border;
+      return b is Border && b.top.width == 3 && b.top.color == primary;
+    }),
+  );
+}
+
+int _columns(WidgetTester tester) {
+  final grid = tester.widget<GridView>(find.byType(GridView));
+  return (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+      .crossAxisCount;
+}
+
+double _paneLeft(WidgetTester tester) =>
+    tester.getTopLeft(find.byType(ImageViewerScreen)).dx;
+
+double _titleHeight(WidgetTester tester) =>
+    tester.getSize(find.byKey(const Key('split-title-collapse'))).height;
+
+Future<void> _dragDown(WidgetTester tester, double dy) async {
+  final g = await tester.startGesture(const Offset(600, 300));
+  for (var i = 0; i < 10; i++) {
+    await g.moveBy(Offset(0, dy / 10));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await tester.pump(const Duration(milliseconds: 300));
+  await g.up();
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  for (final size in [const Size(1280, 800), const Size(800, 1280)]) {
+    final sidebar = size.width == 1280 ? 300.0 : 280.0;
+    group('TabletSplitView at ${size.width}x${size.height}', () {
+      testWidgets('closed: title, sidebar and four columns, no viewer', (
+        tester,
+      ) async {
+        await _pump(tester, size: size, sidebarWidth: sidebar);
+        expect(find.text('Split title'), findsOneWidget);
+        expect(find.text('SIDEBAR'), findsOneWidget);
+        expect(tester.getTopLeft(find.text('SIDEBAR')).dx, 0);
+        expect(_columns(tester), 4);
+        expect(find.byType(ImageViewerScreen), findsNothing);
+        expect(
+          _titleHeight(tester),
+          tester.getSize(find.byType(AppBar)).height,
+        );
+        expect(_titleHeight(tester), greaterThan(0));
+        expect(
+          tester.getSize(find.byType(ImageGrid)).width,
+          size.width - sidebar - 1,
+        );
+      });
+
+      testWidgets('tapping a cell opens the split view', (tester) async {
+        await _pump(tester, size: size, sidebarWidth: sidebar);
+        await tester.tap(_cell(2));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ImageViewerScreen), findsOneWidget);
+        expect(_paneLeft(tester), 421);
+        expect(tester.getSize(find.byType(ImageGrid)).width, 420);
+        expect(_columns(tester), 3);
+        expect(tester.getSize(_cell(1)).width, closeTo((420 - 4) / 3, 0.01));
+        expect(
+          tester.getTopRight(find.text('SIDEBAR')).dx,
+          lessThanOrEqualTo(0),
+        );
+        expect(_titleHeight(tester), 0);
+        expect(find.text('Image 2 of 3'), findsOneWidget);
+        expect(find.byKey(const Key('viewer-thumb-0')), findsNothing);
+        expect(_ring(tester, 2), findsOneWidget);
+        expect(_ring(tester, 1), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('mid animation the pane is between its two ends', (
+        tester,
+      ) async {
+        await _pump(tester, size: size, sidebarWidth: sidebar);
+        await tester.tap(_cell(1));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        final left = _paneLeft(tester);
+        expect(left, greaterThan(421));
+        expect(left, lessThan(size.width + 1));
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('Close brings the layout back', (tester) async {
+        await _pump(tester, size: size, sidebarWidth: sidebar);
+        await tester.tap(_cell(1));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ImageViewerScreen), findsNothing);
+        expect(tester.getTopLeft(find.text('SIDEBAR')).dx, 0);
+        expect(
+          _titleHeight(tester),
+          tester.getSize(find.byType(AppBar)).height,
+        );
+        expect(_columns(tester), 4);
+      });
+
+      testWidgets('system back closes the same way', (tester) async {
+        await _pump(tester, size: size, sidebarWidth: sidebar);
+        await tester.tap(_cell(1));
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(ImageViewerScreen), findsNothing);
+        expect(find.text('Split title'), findsOneWidget);
+        expect(_columns(tester), 4);
+      });
+
+      testWidgets('drag-down in the pane closes it', (tester) async {
+        await _pump(tester, size: size, sidebarWidth: sidebar);
+        await tester.tap(_cell(1));
+        await tester.pumpAndSettle();
+        await _dragDown(tester, 200);
+        expect(find.byType(ImageViewerScreen), findsNothing);
+        expect(_columns(tester), 4);
+      });
+    });
+  }
+
+  group('TabletSplitView while open', () {
+    testWidgets('tapping another cell shows that picture', (tester) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      await tester.tap(_cell(3));
+      await tester.pumpAndSettle();
+      expect(find.text('Image 3 of 3'), findsOneWidget);
+      expect(_ring(tester, 3), findsOneWidget);
+      expect(_ring(tester, 1), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tapping the original cell after Next still reaches it', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await tester.tap(_cell(2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next image'));
+      await tester.pumpAndSettle();
+      expect(find.text('Image 3 of 3'), findsOneWidget);
+      await tester.tap(_cell(2));
+      await tester.pumpAndSettle();
+      expect(find.text('Image 2 of 3'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Next in the pane moves the ring', (tester) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next image'));
+      await tester.pumpAndSettle();
+      expect(_ring(tester, 2), findsOneWidget);
+      expect(_ring(tester, 1), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a new images list closes the split at once', (tester) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      await _pump(tester, images: _makeImages());
+      await tester.pump();
+      expect(find.byType(ImageViewerScreen), findsNothing);
+      expect(find.text('Split title'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('back at 200 ms of the open reverses from there', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.binding.handlePopRoute();
+      final lefts = <double>[];
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (find.byType(ImageViewerScreen).evaluate().isNotEmpty) {
+          lefts.add(_paneLeft(tester));
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(ImageViewerScreen), findsNothing);
+      expect(lefts, isNotEmpty);
+      expect(lefts.contains(421), isFalse);
+    });
+
+    testWidgets('a cell tapped during the close is ignored', (tester) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(_cell(3), warnIfMissed: false);
+      await tester.pump();
+      expect(find.byType(ImageViewerScreen), findsOneWidget);
+      expect(_ring(tester, 1), findsOneWidget);
+      expect(_ring(tester, 3), findsNothing);
+      await tester.pump();
+      expect(find.text('Image 1 of 3'), findsOneWidget);
+      expect(find.text('Image 3 of 3'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byType(ImageViewerScreen), findsNothing);
+    });
+
+    testWidgets('closing then tapping again opens at the tapped cell', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      await tester.tap(_cell(3));
+      await tester.pumpAndSettle();
+      expect(find.text('Image 3 of 3'), findsOneWidget);
+    });
+  });
+
+  group('TabletSplitView gallery does not jump', () {
+    testWidgets('the tapped cell keeps its distance on every frame', (
+      tester,
+    ) async {
+      final many = [
+        for (var i = 1; i <= 30; i++)
+          BookImage(
+            id: 'image$i',
+            name: 'test_image$i.jpg',
+            mimeType: 'image/jpeg',
+            data: Uint8List.fromList([1, 2, 3, 4]),
+          ),
+      ];
+      await _pump(tester, images: many, closedColumns: 5);
+      final cell = (1280 - 300 - 1 - 8) / 5;
+      tester
+          .widget<GridView>(find.byType(GridView))
+          .controller!
+          .jumpTo(2 * (cell + 2) - 150);
+      await tester.pump();
+      double offset() =>
+          tester.getTopLeft(_cell(12)).dy -
+          tester.getTopLeft(find.byType(GridView)).dy;
+      expect(offset(), closeTo(150, 2));
+
+      final seen = <double>[];
+      await tester.tap(_cell(12));
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (_cell(12).evaluate().isNotEmpty) seen.add(offset());
+      }
+      await tester.pumpAndSettle();
+      seen.add(offset());
+      await tester.tap(find.byTooltip('Close'));
+      for (var i = 0; i < 25; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (_cell(12).evaluate().isNotEmpty) seen.add(offset());
+      }
+      await tester.pumpAndSettle();
+      seen.add(offset());
+      expect(seen.length, greaterThan(40));
+      for (final o in seen) {
+        expect(o, closeTo(150, 2));
+      }
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('TabletSplitView animation timing', () {
+    testWidgets('with animations disabled everything switches at once', (
+      tester,
+    ) async {
+      await _pump(tester, disableAnimations: true);
+      await tester.tap(_cell(1));
+      await tester.pump();
+      expect(_paneLeft(tester), 421);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      expect(find.byType(ImageViewerScreen), findsNothing);
+    });
+
+    testWidgets('the close takes 200 ms', (tester) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(ImageViewerScreen), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      // The controller finishes strictly after its duration, so one more
+      // millisecond is needed to reach the dismissed status.
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(find.byType(ImageViewerScreen), findsNothing);
+    });
+
+    testWidgets('the open takes 400 ms', (tester) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(_paneLeft(tester), greaterThan(421));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+      expect(_paneLeft(tester), 421);
+    });
+  });
+
+  testWidgets('without images the empty state shows and nothing opens', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: TabletSplitView(
+            title: 'Split title',
+            sidebar: Text('SIDEBAR'),
+            sidebarWidth: 300,
+            images: null,
+            emptyState: Text('EMPTY'),
+            closedColumns: 4,
+            cacheImageWidth: 100,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('EMPTY'), findsOneWidget);
+    expect(find.byType(ImageGrid), findsNothing);
+  });
+}

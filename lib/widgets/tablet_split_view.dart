@@ -1,0 +1,300 @@
+import 'package:flutter/material.dart';
+
+import '../models/book_model.dart';
+import '../repositories/epub_repository.dart';
+import '../screens/image_viewer_screen.dart';
+import '../services/directory_selector.dart';
+import '../utils/responsive.dart';
+import '../utils/split_view_geometry.dart';
+import 'image_grid.dart';
+
+/// Tablet / desktop content: sidebar and gallery side by side. Tapping a
+/// gallery cell slides the sidebar out, collapses the title row, narrows the
+/// gallery and slides a picture pane in from the right.
+class TabletSplitView extends StatefulWidget {
+  /// Creates the split view.
+  const TabletSplitView({
+    super.key,
+    required this.title,
+    required this.sidebar,
+    required this.sidebarWidth,
+    required this.images,
+    required this.emptyState,
+    required this.closedColumns,
+    required this.cacheImageWidth,
+    this.repository = const EpubRepository(),
+    this.directorySelector = const FilePickerDirectorySelector(),
+  });
+
+  /// Title shown in the title row while the split view is closed.
+  final String title;
+
+  /// Sidebar content, laid out at [sidebarWidth].
+  final Widget sidebar;
+
+  /// Width of the sidebar (without its divider).
+  final double sidebarWidth;
+
+  /// Extracted images, or null when there is nothing to show.
+  final List<BookImage>? images;
+
+  /// Shown in the gallery slot when [images] is null.
+  final Widget emptyState;
+
+  /// Gallery columns while the split view is closed.
+  final int closedColumns;
+
+  /// Cache width hint for gallery thumbnails (pixels).
+  final int cacheImageWidth;
+
+  /// Repository used for single-image save operations.
+  final EpubRepository repository;
+
+  /// Selector to choose the directory when saving a single image.
+  final DirectorySelector directorySelector;
+
+  @override
+  State<TabletSplitView> createState() => _TabletSplitViewState();
+}
+
+class _TabletSplitViewState extends State<TabletSplitView>
+    with SingleTickerProviderStateMixin {
+  static const _openDuration = Duration(milliseconds: 400);
+  static const _closeDuration = Duration(milliseconds: 200);
+  static const _openColumns = 3;
+
+  late final AnimationController _controller;
+  late final Animation<double> _progress;
+
+  /// Index shown in the pane; null while the split view is closed.
+  int? _open;
+
+  /// Index pushed into the pane (kept in step with [_open]).
+  int? _requested;
+
+  int _scrollRequest = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this)
+      ..addStatusListener(_onStatus);
+    _progress = CurvedAnimation(
+      parent: _controller,
+      curve: Easing.emphasizedDecelerate,
+      reverseCurve: Easing.emphasizedAccelerate,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final instant = MediaQuery.disableAnimationsOf(context);
+    _controller.duration = instant ? Duration.zero : _openDuration;
+    _controller.reverseDuration = instant ? Duration.zero : _closeDuration;
+  }
+
+  @override
+  void didUpdateWidget(TabletSplitView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.images, oldWidget.images) && _open != null) {
+      _open = _requested = null;
+      _controller.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      // The first post-frame scroll ran at the still-wide width.
+      setState(() => _scrollRequest++);
+    } else if (status == AnimationStatus.dismissed && _open != null) {
+      setState(() => _open = _requested = null);
+    }
+  }
+
+  void _openAt(int index) {
+    if (_controller.status == AnimationStatus.reverse) return;
+    final wasClosed = _open == null;
+    setState(() => _open = _requested = index);
+    if (wasClosed) _controller.forward(from: 0);
+  }
+
+  void _close() {
+    if (_open == null) return;
+    _controller.reverse();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: _open == null,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _close();
+      },
+      child: AnimatedBuilder(
+        animation: _progress,
+        builder: (context, _) => _buildBody(context, _progress.value),
+      ),
+    );
+  }
+
+  Widget _buildBody(BuildContext context, double o) {
+    return Column(
+      children: [
+        ClipRect(
+          key: const Key('split-title-collapse'),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            heightFactor: 1 - o,
+            child: AppBar(title: Text(widget.title)),
+          ),
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final geometry = SplitViewGeometry.compute(
+                totalWidth: constraints.maxWidth,
+                sidebarWidth: widget.sidebarWidth,
+                openProgress: o,
+              );
+              return _buildStack(context, geometry, o);
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStack(
+    BuildContext context,
+    SplitViewGeometry geometry,
+    double o,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final divider = VerticalDivider(
+      width: SplitViewGeometry.divider,
+      thickness: 1,
+      color: colorScheme.outlineVariant,
+    );
+    final images = widget.images;
+    final open = _open;
+
+    return Stack(
+      children: [
+        Positioned(
+          key: const Key('split-sidebar'),
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: geometry.sidebarWidth,
+          child: ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.centerRight,
+              minWidth: widget.sidebarWidth + SplitViewGeometry.divider,
+              maxWidth: widget.sidebarWidth + SplitViewGeometry.divider,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(width: widget.sidebarWidth, child: widget.sidebar),
+                  divider,
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          key: const Key('split-gallery'),
+          left: geometry.sidebarWidth,
+          top: 0,
+          bottom: 0,
+          width: geometry.galleryWidth,
+          child: images == null
+              ? widget.emptyState
+              : _buildGallery(context, images, o),
+        ),
+        if (open != null)
+          Positioned(
+            key: const Key('split-divider'),
+            left: geometry.paneLeft - SplitViewGeometry.divider,
+            top: 0,
+            bottom: 0,
+            width: SplitViewGeometry.divider,
+            child: divider,
+          ),
+        if (open != null && images != null)
+          Positioned(
+            key: const Key('split-pane'),
+            left: geometry.paneLeft,
+            top: 0,
+            bottom: 0,
+            width: geometry.paneWidth,
+            child: ImageViewerScreen(
+              images: images,
+              initialIndex: _requested ?? open,
+              showStrip: false,
+              useHero: false,
+              onClose: _close,
+              onIndexChanged: (i) => setState(() => _open = _requested = i),
+              directorySelector: widget.directorySelector,
+              repository: widget.repository,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildGallery(BuildContext context, List<BookImage> images, double o) {
+    final padding = Responsive.contentPadding(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top * o),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRect(
+            key: const Key('split-header-collapse'),
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              heightFactor: 1 - o,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  padding.left,
+                  padding.top,
+                  padding.right,
+                  8,
+                ),
+                child: Text(
+                  '${images.length} image${images.length == 1 ? '' : 's'} '
+                  'found',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ImageGrid(
+              images: images,
+              crossAxisCount: _open == null
+                  ? widget.closedColumns
+                  : _openColumns,
+              cacheImageWidth: widget.cacheImageWidth,
+              directorySelector: widget.directorySelector,
+              repository: widget.repository,
+              selectedIndex: _open,
+              onOpen: _openAt,
+              scrollRequest: _scrollRequest,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

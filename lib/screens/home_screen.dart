@@ -12,6 +12,7 @@ import '../services/file_open_channel.dart';
 import '../utils/responsive.dart';
 import '../widgets/extraction_status_widget.dart';
 import '../widgets/image_grid.dart';
+import '../widgets/tablet_split_view.dart';
 import '../widgets/update_prompt.dart';
 
 /// The main screen of the application
@@ -54,16 +55,32 @@ class HomeScreen extends HookConsumerWidget {
     final extractionState = epubState.extraction;
     final isSaving = epubState.isSaving;
 
+    final hasSidebar = Responsive.hasSidebar(context);
+    final images = extractionState?.isSuccess == true
+        ? extractionState?.images
+        : null;
+
     return UpdatePrompt(
       child: Scaffold(
-        appBar: AppBar(title: const Text('EPUB Image Extractor')),
-        body: Responsive.hasSidebar(context)
-            ? _buildSidebarBody(
-                context,
-                ref,
-                selectedEpub,
-                extractionState,
-                isSaving,
+        appBar: hasSidebar
+            ? null
+            : AppBar(title: const Text('EPUB Image Extractor')),
+        body: hasSidebar
+            ? TabletSplitView(
+                title: 'EPUB Image Extractor',
+                sidebar: _buildSidebar(
+                  context,
+                  ref,
+                  selectedEpub,
+                  extractionState,
+                  isSaving,
+                ),
+                sidebarWidth: Responsive.sidebarWidth(context),
+                images: images,
+                emptyState: _buildEmptyContentState(context),
+                closedColumns: Responsive.gridColumns(context),
+                cacheImageWidth: Responsive.imageCacheWidth(context),
+                repository: ref.read(epubRepositoryProvider),
               )
             : _PhoneBody(
                 selectedEpub: selectedEpub,
@@ -85,82 +102,60 @@ class HomeScreen extends HookConsumerWidget {
   // Tablet / Desktop layout — sidebar + content
   // ---------------------------------------------------------------------------
 
-  Widget _buildSidebarBody(
+  Widget _buildSidebar(
     BuildContext context,
     WidgetRef ref,
     BookModel? selectedEpub,
     ExtractionResult? extractionState,
     bool isSaving,
   ) {
-    final sidebarWidth = Responsive.sidebarWidth(context);
     final padding = Responsive.contentPadding(context);
-    final images = extractionState?.isSuccess == true
-        ? extractionState?.images
-        : null;
     final colorScheme = Theme.of(context).colorScheme;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Sidebar
-        SizedBox(
-          width: sidebarWidth,
-          child: ColoredBox(
-            color: colorScheme.surfaceContainerLow,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: padding,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildBookInfoSection(
-                          context,
-                          ref,
-                          selectedEpub,
-                          isPhone: false,
-                        ),
-                        if (extractionState != null || isSaving) ...[
-                          const SizedBox(height: 16),
-                          ExtractionStatusWidget(
-                            extractionState:
-                                extractionState ??
-                                ExtractionResult.inProgress(
-                                  message: 'Saving images...',
-                                ),
-                            isExtracting:
-                                extractionState?.isInProgress ?? false,
-                            isSaving: isSaving,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: padding.copyWith(top: 8),
-                  child: _buildSidebarActionButtons(
+    return ColoredBox(
+      color: colorScheme.surfaceContainerLow,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              padding: padding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildBookInfoSection(
                     context,
                     ref,
                     selectedEpub,
-                    extractionState,
+                    isPhone: false,
                   ),
-                ),
-              ],
+                  if (extractionState != null || isSaving) ...[
+                    const SizedBox(height: 16),
+                    ExtractionStatusWidget(
+                      extractionState:
+                          extractionState ??
+                          ExtractionResult.inProgress(
+                            message: 'Saving images...',
+                          ),
+                      isExtracting: extractionState?.isInProgress ?? false,
+                      isSaving: isSaving,
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
-        ),
-        // Vertical divider
-        VerticalDivider(
-          width: 1,
-          thickness: 1,
-          color: colorScheme.outlineVariant,
-        ),
-        // Content area
-        Expanded(child: _buildContentArea(context, ref, images, padding)),
-      ],
+          Padding(
+            padding: padding.copyWith(top: 8),
+            child: _buildSidebarActionButtons(
+              context,
+              ref,
+              selectedEpub,
+              extractionState,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -212,45 +207,6 @@ class HomeScreen extends HookConsumerWidget {
             onPressed: canSave ? () => _onSaveAll(context, ref) : null,
           ),
         ],
-      ],
-    );
-  }
-
-  Widget _buildContentArea(
-    BuildContext context,
-    WidgetRef ref,
-    List<BookImage>? images,
-    EdgeInsets padding,
-  ) {
-    if (images == null) {
-      return _buildEmptyContentState(context);
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            padding.left,
-            padding.top,
-            padding.right,
-            8,
-          ),
-          child: Text(
-            '${images.length} image${images.length == 1 ? '' : 's'} found',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-        Expanded(
-          child: ImageGrid(
-            images: images,
-            crossAxisCount: Responsive.gridColumns(context),
-            cacheImageWidth: Responsive.imageCacheWidth(context),
-            repository: ref.read(epubRepositoryProvider),
-          ),
-        ),
       ],
     );
   }
