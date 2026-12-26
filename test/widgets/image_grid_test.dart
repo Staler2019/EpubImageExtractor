@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
-import 'package:epud_image_extractor/screens/image_viewer_route.dart';
 import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
 import 'package:epud_image_extractor/widgets/image_grid.dart';
 
@@ -30,7 +29,9 @@ void main() {
     ) async {
       await tester.pumpWidget(
         const MaterialApp(
-          home: Scaffold(body: ImageGrid(images: [])),
+          home: Scaffold(
+            body: ImageGrid(images: [], onOpen: _ignore),
+          ),
         ),
       );
 
@@ -43,7 +44,9 @@ void main() {
     ) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ImageGrid(images: testImages)),
+          home: Scaffold(
+            body: ImageGrid(images: testImages, onOpen: _ignore),
+          ),
         ),
       );
 
@@ -71,33 +74,23 @@ void main() {
       expect(delegate.childAspectRatio, 1);
     });
 
-    testWidgets('opens the full-screen viewer when an image is tapped', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('a tap reports the cell', (WidgetTester tester) async {
+      final opened = <int>[];
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ImageGrid(images: testImages)),
+          home: Scaffold(
+            body: ImageGrid(images: testImages, onOpen: opened.add),
+          ),
         ),
       );
 
-      // Each cell carries a Hero for the open/close flight
-      expect(find.byType(Hero), findsNWidgets(testImages.length));
-      final hero = tester.widget<Hero>(find.byType(Hero).first);
-      expect(hero.tag, imageHeroTag(0));
+      expect(find.byType(Hero), findsNothing);
 
-      await tester.tap(find.bySemanticsLabel('Open image 1'));
+      await tester.tap(find.bySemanticsLabel('Open image 2'));
       await tester.pumpAndSettle();
 
+      expect(opened, [1]);
       expect(find.byType(Dialog), findsNothing);
-      expect(find.byType(ImageViewerScreen), findsOneWidget);
-      expect(find.text('Image 1 of 2'), findsOneWidget);
-      expect(find.text('test_image1.jpg'), findsWidgets);
-      expect(find.text('image/jpeg · 4 B'), findsOneWidget);
-
-      // Close the viewer
-      await tester.tap(find.byTooltip('Close'));
-      await tester.pumpAndSettle();
-
       expect(find.byType(ImageViewerScreen), findsNothing);
       expect(find.byType(GridView), findsOneWidget);
     });
@@ -110,7 +103,11 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: ImageGrid(images: testImages, crossAxisCount: crossAxisCount),
+            body: ImageGrid(
+              images: testImages,
+              crossAxisCount: crossAxisCount,
+              onOpen: _ignore,
+            ),
           ),
         ),
       );
@@ -142,7 +139,8 @@ void main() {
       int columns = 6,
       int? selected,
       int request = 0,
-      ValueChanged<int>? onOpen,
+      ValueChanged<int> onOpen = _ignore,
+      bool showRing = true,
       bool disableAnimations = false,
     }) async {
       tester.view.physicalSize = const Size(1200, 400);
@@ -168,6 +166,7 @@ void main() {
                   selectedIndex: selected,
                   scrollRequest: request,
                   onOpen: onOpen,
+                  showRing: showRing,
                 ),
               ),
             ),
@@ -214,15 +213,11 @@ void main() {
       expect(ring(tester, 1), findsNothing);
     });
 
-    testWidgets('onOpen receives the index and no route is pushed', (
+    testWidgets('showRing false draws no ring on the selected cell', (
       tester,
     ) async {
-      final opened = <int>[];
-      await pumpGrid(tester, onOpen: opened.add);
-      await tester.tap(cell(2));
-      await tester.pumpAndSettle();
-      expect(opened, [1]);
-      expect(find.byType(ImageViewerScreen), findsNothing);
+      await pumpGrid(tester, selected: 1, showRing: false);
+      expect(ring(tester, 2), findsNothing);
     });
 
     double pixels(WidgetTester tester) => tester
@@ -334,3 +329,5 @@ void main() {
     });
   });
 }
+
+void _ignore(int index) {}

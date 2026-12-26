@@ -21,8 +21,36 @@ class _StubbedEpubNotifier extends EpubNotifier {
 bool _onScreen(WidgetTester tester, Finder f) {
   if (f.evaluate().isEmpty) return false;
   final r = tester.getRect(f.first);
-  return r.right > 0 && r.left < 1280 && r.bottom > 0 && r.top < 800;
+  final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+  return r.right > 0 &&
+      r.left < size.width &&
+      r.bottom > 0 &&
+      r.top < size.height;
 }
+
+const _landscape = Size(1280, 800);
+const _portrait = Size(800, 1280);
+
+final _pane = find.byKey(const Key('split-pane'));
+final _strip = find.byKey(const Key('viewer-thumb-0'));
+
+double _titleHeight(WidgetTester tester) =>
+    tester.getSize(find.byKey(const Key('split-title-collapse'))).height;
+
+double _galleryLeft(WidgetTester tester) =>
+    tester.getTopLeft(find.byKey(const Key('split-gallery'))).dx;
+
+double _layerOpacity(WidgetTester tester) => tester
+    .widget<FadeTransition>(
+      find
+          .ancestor(
+            of: find.byType(ImageViewerScreen),
+            matching: find.byType(FadeTransition),
+          )
+          .first,
+    )
+    .opacity
+    .value;
 
 void main() {
   final book = BookModel(
@@ -31,7 +59,7 @@ void main() {
     filePath: '/path/to/test.epub',
   );
   final images = [
-    for (var i = 1; i <= 2; i++)
+    for (var i = 1; i <= 6; i++)
       BookImage(
         id: 'image$i',
         name: 'test_image$i.jpg',
@@ -40,10 +68,8 @@ void main() {
       ),
   ];
 
-  testWidgets('tapping a cell opens the split view and Close restores', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 800);
+  Future<void> pumpHome(WidgetTester tester, Size size) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final seed = EpubState(
@@ -59,11 +85,20 @@ void main() {
       ),
     );
     await tester.pump();
+  }
+
+  void rotate(WidgetTester tester, Size size) {
+    tester.view.physicalSize = size;
+  }
+
+  testWidgets('(a) landscape: tapping a cell opens the split view and Close '
+      'restores', (tester) async {
+    await pumpHome(tester, _landscape);
 
     double headerHeight() =>
         tester.getSize(find.byKey(const Key('split-header-collapse'))).height;
 
-    expect(find.text('2 images found'), findsOneWidget);
+    expect(find.text('6 images found'), findsOneWidget);
     expect(find.text('Extract Images'), findsOneWidget);
     expect(headerHeight(), greaterThan(0));
 
@@ -71,6 +106,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ImageViewerScreen), findsOneWidget);
+    expect(_pane, findsOneWidget);
     expect(_onScreen(tester, find.text('Extract Images')), isFalse);
     expect(_onScreen(tester, find.text('Test Book')), isFalse);
     expect(_onScreen(tester, find.text('EPUB Image Extractor')), isFalse);
@@ -84,5 +120,105 @@ void main() {
     expect(_onScreen(tester, find.text('Test Book')), isTrue);
     expect(_onScreen(tester, find.text('EPUB Image Extractor')), isTrue);
     expect(headerHeight(), greaterThan(0));
+  });
+
+  testWidgets('(b) portrait: a tap opens the full-screen layer with the strip '
+      'over the sidebar', (tester) async {
+    await pumpHome(tester, _portrait);
+    await tester.tap(find.bySemanticsLabel('Open image 2'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ImageViewerScreen), findsOneWidget);
+    expect(_pane, findsNothing);
+    expect(_strip, findsOneWidget);
+    expect(find.text('Image 2 of 6'), findsOneWidget);
+    expect(find.byTooltip('Collapse gallery'), findsNothing);
+    expect(find.text('Extract Images').hitTestable(), findsNothing);
+    expect(find.text('EPUB Image Extractor').hitTestable(), findsNothing);
+    expect(tester.getSize(find.byType(ImageViewerScreen)), _portrait);
+  });
+
+  testWidgets('(c) rotating keeps the picture and switches at once', (
+    tester,
+  ) async {
+    await pumpHome(tester, _landscape);
+    await tester.tap(find.bySemanticsLabel('Open image 3'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Next image'));
+    await tester.pumpAndSettle();
+    expect(find.text('Image 4 of 6'), findsOneWidget);
+
+    rotate(tester, _portrait);
+    await tester.pump();
+    expect(_pane, findsNothing);
+    expect(find.byType(ImageViewerScreen), findsOneWidget);
+    expect(find.text('Image 4 of 6'), findsOneWidget);
+    expect(_strip, findsOneWidget);
+    expect(_layerOpacity(tester), 1);
+
+    rotate(tester, _landscape);
+    await tester.pump();
+    expect(_pane, findsOneWidget);
+    expect(find.byType(ImageViewerScreen), findsOneWidget);
+    expect(find.text('Image 4 of 6'), findsOneWidget);
+    expect(_titleHeight(tester), 0);
+    expect(_galleryLeft(tester), 0);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('(d) closing first, then rotating shows nothing', (tester) async {
+    await pumpHome(tester, _portrait);
+    await tester.tap(find.bySemanticsLabel('Open image 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerScreen), findsNothing);
+
+    rotate(tester, _landscape);
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerScreen), findsNothing);
+    expect(_titleHeight(tester), greaterThan(0));
+
+    await tester.tap(find.bySemanticsLabel('Open image 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    rotate(tester, _portrait);
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerScreen), findsNothing);
+  });
+
+  testWidgets('(e) system back closes the layer', (tester) async {
+    await pumpHome(tester, _portrait);
+    await tester.tap(find.bySemanticsLabel('Open image 1'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerScreen), findsNothing);
+    expect(find.text('Extract Images').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('(f) a cell tapped during the layer close is ignored', (
+    tester,
+  ) async {
+    await pumpHome(tester, _portrait);
+    await tester.tap(find.bySemanticsLabel('Open image 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(ImageViewerScreen), findsOneWidget);
+    await tester.tap(
+      find.bySemanticsLabel('Open image 4'),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerScreen), findsNothing);
+
+    rotate(tester, _landscape);
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerScreen), findsNothing);
+    expect(_titleHeight(tester), greaterThan(0));
   });
 }

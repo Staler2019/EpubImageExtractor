@@ -21,6 +21,61 @@ List<BookImage> _makeImages() => [
 
 final _images = _makeImages();
 
+/// Keeps the shown index the way the home screen does, wired to the split
+/// view's callbacks; a new images list clears it.
+class _SplitHost extends StatefulWidget {
+  const _SplitHost({
+    super.key,
+    required this.images,
+    required this.splitEnabled,
+    required this.initialShown,
+    required this.sidebarWidth,
+    required this.closedColumns,
+  });
+
+  final List<BookImage> images;
+  final bool splitEnabled;
+  final int? initialShown;
+  final double sidebarWidth;
+  final int closedColumns;
+
+  @override
+  State<_SplitHost> createState() => _SplitHostState();
+}
+
+class _SplitHostState extends State<_SplitHost> {
+  late int? shown = widget.initialShown;
+
+  void show(int? i) => setState(() => shown = i);
+
+  @override
+  void didUpdateWidget(_SplitHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.images, oldWidget.images)) shown = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TabletSplitView(
+      title: 'Split title',
+      sidebar: const Text('SIDEBAR'),
+      sidebarWidth: widget.sidebarWidth,
+      images: widget.images,
+      emptyState: const Text('EMPTY'),
+      closedColumns: widget.closedColumns,
+      cacheImageWidth: 100,
+      shownIndex: shown,
+      splitEnabled: widget.splitEnabled,
+      onShow: (i) => setState(() => shown = i),
+      onClose: () => setState(() => shown = null),
+    );
+  }
+}
+
+final _hostKey = GlobalKey<_SplitHostState>();
+
+_SplitHostState get _host => _hostKey.currentState!;
+
 Future<void> _pump(
   WidgetTester tester, {
   Size size = const Size(1280, 800),
@@ -28,6 +83,8 @@ Future<void> _pump(
   bool disableAnimations = false,
   double sidebarWidth = 300,
   int closedColumns = 4,
+  bool splitEnabled = true,
+  int? shownIndex,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -41,14 +98,13 @@ Future<void> _pump(
         child: child!,
       ),
       home: Scaffold(
-        body: TabletSplitView(
-          title: 'Split title',
-          sidebar: const Text('SIDEBAR'),
-          sidebarWidth: sidebarWidth,
+        body: _SplitHost(
+          key: _hostKey,
           images: images ?? _images,
-          emptyState: const Text('EMPTY'),
+          splitEnabled: splitEnabled,
+          initialShown: shownIndex,
+          sidebarWidth: sidebarWidth,
           closedColumns: closedColumns,
-          cacheImageWidth: 100,
         ),
       ),
     ),
@@ -161,7 +217,7 @@ Future<void> _expectOpensExpanded(WidgetTester tester) async {
 }
 
 void main() {
-  for (final size in [const Size(1280, 800), const Size(800, 1280)]) {
+  for (final size in [const Size(1280, 800), const Size(1100, 800)]) {
     final sidebar = size.width == 1280 ? 300.0 : 280.0;
     group('TabletSplitView at ${size.width}x${size.height}', () {
       testWidgets('closed: title, sidebar and four columns, no viewer', (
@@ -558,6 +614,115 @@ void main() {
     });
   });
 
+  group('TabletSplitView shared state', () {
+    testWidgets('(a) split disabled: a tap reports the cell, no pane', (
+      tester,
+    ) async {
+      await _pump(tester, splitEnabled: false);
+      await tester.tap(_cell(2));
+      await tester.pumpAndSettle();
+      expect(_host.shown, 1);
+      expect(find.byType(ImageViewerScreen), findsNothing);
+      expect(_handle, findsNothing);
+      expect(_ring(tester, 2), findsNothing);
+      expect(_titleHeight(tester), greaterThan(0));
+    });
+
+    testWidgets('(b) disabling while open closes on the next frame', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await tester.tap(_cell(3));
+      await tester.pumpAndSettle();
+      await _pump(tester, splitEnabled: false);
+      expect(find.byType(ImageViewerScreen), findsNothing);
+      expect(_handle, findsNothing);
+      expect(_titleHeight(tester), tester.getSize(find.byType(AppBar)).height);
+      expect(_host.shown, 2);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('(c) re-enabling with a shown index opens fully in one frame', (
+      tester,
+    ) async {
+      await _openCollapsed(tester, cell: 3);
+      await _pump(tester, splitEnabled: false);
+      expect(_host.shown, 2);
+      await _pump(tester);
+      expect(_paneLeft(tester), 421);
+      expect(_titleHeight(tester), 0);
+      expect(_galleryLeft(tester), 0);
+      expect(_ring(tester, 3), findsOneWidget);
+      expect(find.text('Image 3 of 3'), findsOneWidget);
+      expect(find.byTooltip('Collapse gallery'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('(d) mounted with a shown index is open on the first frame', (
+      tester,
+    ) async {
+      await _pump(tester, shownIndex: 2);
+      expect(_paneLeft(tester), 421);
+      expect(_titleHeight(tester), 0);
+      expect(find.text('Image 3 of 3'), findsOneWidget);
+      expect(_ring(tester, 3), findsOneWidget);
+    });
+
+    testWidgets('(e) Close reports at once and the pane leaves in 200 ms', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      expect(_host.shown, 0);
+      await tester.tap(find.byTooltip('Close'));
+      expect(_host.shown, isNull);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(ImageViewerScreen), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 101));
+      expect(find.byType(ImageViewerScreen), findsNothing);
+    });
+
+    testWidgets('(f) the host clearing the index closes at once', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      _host.show(null);
+      await tester.pump();
+      expect(find.byType(ImageViewerScreen), findsNothing);
+      expect(_titleHeight(tester), greaterThan(0));
+    });
+
+    testWidgets('(g) a cell tapped during the close is not reported', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(_cell(3), warnIfMissed: false);
+      await tester.pump();
+      expect(_host.shown, isNull);
+      await tester.pumpAndSettle();
+      expect(_host.shown, isNull);
+      expect(find.byType(ImageViewerScreen), findsNothing);
+    });
+
+    testWidgets('Next in the pane reports the new index', (tester) async {
+      await _pump(tester);
+      await tester.tap(_cell(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next image'));
+      await tester.pumpAndSettle();
+      expect(_host.shown, 1);
+    });
+  });
+
   testWidgets('without images the empty state shows and nothing opens', (
     tester,
   ) async {
@@ -575,6 +740,8 @@ void main() {
             emptyState: Text('EMPTY'),
             closedColumns: 4,
             cacheImageWidth: 100,
+            onShow: _ignoreShow,
+            onClose: _ignoreClose,
           ),
         ),
       ),
@@ -583,3 +750,7 @@ void main() {
     expect(find.byType(ImageGrid), findsNothing);
   });
 }
+
+void _ignoreShow(int index) {}
+
+void _ignoreClose() {}

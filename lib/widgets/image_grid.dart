@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../models/book_model.dart';
 import '../repositories/epub_repository.dart';
-import '../screens/image_viewer_route.dart';
 import '../services/directory_selector.dart';
 
 /// Widget that displays a grid of extracted images
@@ -28,9 +27,12 @@ class ImageGrid extends StatefulWidget {
   /// grid scrolls that cell into view.
   final int? selectedIndex;
 
-  /// Called with the cell index on tap. When null a tap pushes the full-screen
-  /// viewer route instead.
-  final ValueChanged<int>? onOpen;
+  /// Called with the cell index on tap.
+  final ValueChanged<int> onOpen;
+
+  /// Whether [selectedIndex] is marked with a ring. When off the selection
+  /// still scrolls its cell into view.
+  final bool showRing;
 
   /// Bump to scroll [selectedIndex] into view again, e.g. after the grid was
   /// resized.
@@ -40,8 +42,9 @@ class ImageGrid extends StatefulWidget {
   const ImageGrid({
     super.key,
     required this.images,
+    required this.onOpen,
     this.selectedIndex,
-    this.onOpen,
+    this.showRing = true,
     this.scrollRequest = 0,
     this.crossAxisCount = 3,
     this.cacheImageWidth = 300,
@@ -135,7 +138,7 @@ class _ImageGridState extends State<ImageGrid> {
       (index ~/ cols) * (cellSize + _spacing);
 
   Widget _buildImageCell(BuildContext context, BookImage image, int index) {
-    final selected = index == widget.selectedIndex;
+    final selected = widget.showRing && index == widget.selectedIndex;
     final colorScheme = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
@@ -150,30 +153,16 @@ class _ImageGridState extends State<ImageGrid> {
                 )
               : null,
           child: InkWell(
-            onTap: () {
-              final onOpen = widget.onOpen;
-              if (onOpen != null) {
-                onOpen(index);
-              } else {
-                _openViewer(context, index);
-              }
-            },
-            child: Hero(
-              tag: imageHeroTag(index),
-              child: Image.memory(
-                image.data,
-                fit: BoxFit.cover,
-                cacheWidth: widget.cacheImageWidth,
-                errorBuilder: (context, error, stackTrace) {
-                  return const Center(
-                    child: Icon(
-                      Icons.broken_image,
-                      size: 48,
-                      color: Colors.red,
-                    ),
-                  );
-                },
-              ),
+            onTap: () => widget.onOpen(index),
+            child: Image.memory(
+              image.data,
+              fit: BoxFit.cover,
+              cacheWidth: widget.cacheImageWidth,
+              errorBuilder: (context, error, stackTrace) {
+                return const Center(
+                  child: Icon(Icons.broken_image, size: 48, color: Colors.red),
+                );
+              },
             ),
           ),
         ),
@@ -181,21 +170,8 @@ class _ImageGridState extends State<ImageGrid> {
     );
   }
 
-  void _openViewer(BuildContext context, int index) {
-    Navigator.of(context).push(
-      imageViewerRoute(
-        context,
-        images: widget.images,
-        initialIndex: index,
-        directorySelector: widget.directorySelector,
-        repository: widget.repository,
-        onIndexChanged: _ensureVisible,
-      ),
-    );
-  }
-
-  /// Scrolls the grid so the cell of [index] is on screen: a jump before the
-  /// close flight lands on it, or a 300 ms slide when [animate] is set.
+  /// Scrolls the grid so the cell of [index] is on screen: a jump, or a
+  /// 300 ms slide when [animate] is set.
   void _ensureVisible(int index, {bool animate = false}) {
     if (!_scroll.hasClients) return;
     final position = _scroll.position;

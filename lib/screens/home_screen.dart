@@ -10,8 +10,10 @@ import '../providers/theme_provider.dart';
 import '../providers/update_providers.dart';
 import '../services/file_open_channel.dart';
 import '../utils/responsive.dart';
+import '../utils/split_view_geometry.dart';
 import '../widgets/extraction_status_widget.dart';
 import '../widgets/image_grid.dart';
+import '../widgets/image_viewer_overlay.dart';
 import '../widgets/tablet_split_view.dart';
 import '../widgets/update_prompt.dart';
 
@@ -60,40 +62,77 @@ class HomeScreen extends HookConsumerWidget {
         ? extractionState?.images
         : null;
 
+    // The shown picture, kept across layouts: each layout draws it its own
+    // way. A new images list clears it.
+    final shown = useState<int?>(null);
+    useEffect(() {
+      shown.value = null;
+      return null;
+    }, [images]);
+    final size = MediaQuery.sizeOf(context);
+    final split = SplitViewGeometry.usesSplitView(
+      size.width,
+      size.height,
+      minWidth: Responsive.phoneMaxWidth,
+    );
+    void show(int i) => shown.value = i;
+    void close() => shown.value = null;
+    final repository = ref.read(epubRepositoryProvider);
+
     return UpdatePrompt(
-      child: Scaffold(
-        appBar: hasSidebar
-            ? null
-            : AppBar(title: const Text('EPUB Image Extractor')),
-        body: hasSidebar
-            ? TabletSplitView(
-                title: 'EPUB Image Extractor',
-                sidebar: _buildSidebar(
-                  context,
-                  ref,
-                  selectedEpub,
-                  extractionState,
-                  isSaving,
-                ),
-                sidebarWidth: Responsive.sidebarWidth(context),
+      child: Stack(
+        children: [
+          Scaffold(
+            appBar: hasSidebar
+                ? null
+                : AppBar(title: const Text('EPUB Image Extractor')),
+            body: hasSidebar
+                ? TabletSplitView(
+                    title: 'EPUB Image Extractor',
+                    sidebar: _buildSidebar(
+                      context,
+                      ref,
+                      selectedEpub,
+                      extractionState,
+                      isSaving,
+                    ),
+                    sidebarWidth: Responsive.sidebarWidth(context),
+                    images: images,
+                    emptyState: _buildEmptyContentState(context),
+                    closedColumns: Responsive.gridColumns(context),
+                    cacheImageWidth: Responsive.imageCacheWidth(context),
+                    repository: repository,
+                    shownIndex: shown.value,
+                    splitEnabled: split,
+                    onShow: show,
+                    onClose: close,
+                  )
+                : _PhoneBody(
+                    selectedEpub: selectedEpub,
+                    extractionState: extractionState,
+                    isSaving: isSaving,
+                    shownIndex: shown.value,
+                    onShow: show,
+                  ),
+            bottomNavigationBar: Responsive.isPhone(context)
+                ? _PhoneActionBar(
+                    selectedEpub: selectedEpub,
+                    extractionState: extractionState,
+                    isSaving: isSaving,
+                  )
+                : null,
+          ),
+          if (!split && images != null)
+            Positioned.fill(
+              child: ImageViewerOverlay(
                 images: images,
-                emptyState: _buildEmptyContentState(context),
-                closedColumns: Responsive.gridColumns(context),
-                cacheImageWidth: Responsive.imageCacheWidth(context),
-                repository: ref.read(epubRepositoryProvider),
-              )
-            : _PhoneBody(
-                selectedEpub: selectedEpub,
-                extractionState: extractionState,
-                isSaving: isSaving,
+                shownIndex: shown.value,
+                onIndexChanged: show,
+                onClose: close,
+                repository: repository,
               ),
-        bottomNavigationBar: Responsive.isPhone(context)
-            ? _PhoneActionBar(
-                selectedEpub: selectedEpub,
-                extractionState: extractionState,
-                isSaving: isSaving,
-              )
-            : null,
+            ),
+        ],
       ),
     );
   }
@@ -422,11 +461,19 @@ class _PhoneBody extends HookConsumerWidget {
     required this.selectedEpub,
     required this.extractionState,
     required this.isSaving,
+    required this.shownIndex,
+    required this.onShow,
   });
 
   final BookModel? selectedEpub;
   final ExtractionResult? extractionState;
   final bool isSaving;
+
+  /// Index of the shown picture, or null when nothing is shown.
+  final int? shownIndex;
+
+  /// Called with the index of a tapped cell.
+  final ValueChanged<int> onShow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -480,6 +527,9 @@ class _PhoneBody extends HookConsumerWidget {
                 crossAxisCount: Responsive.gridColumns(context),
                 cacheImageWidth: Responsive.imageCacheWidth(context),
                 repository: ref.read(epubRepositoryProvider),
+                onOpen: onShow,
+                selectedIndex: shownIndex,
+                showRing: false,
               ),
             ),
           ),

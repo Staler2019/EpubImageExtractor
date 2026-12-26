@@ -5,9 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/repositories/epub_repository.dart';
-import 'package:epud_image_extractor/screens/image_viewer_route.dart';
 import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
 import 'package:epud_image_extractor/services/directory_selector.dart';
+import 'package:epud_image_extractor/widgets/image_viewer_overlay.dart';
 
 class FakeSelector implements DirectorySelector {
   FakeSelector(this.result);
@@ -40,6 +40,51 @@ final images = [
 final fakeRepo = FakeRepository();
 final changed = <int>[];
 
+/// Holds the shown index the way the home screen does; 'open' shows [index].
+class _ViewerHost extends StatefulWidget {
+  const _ViewerHost({required this.index});
+
+  final int index;
+
+  @override
+  State<_ViewerHost> createState() => _ViewerHostState();
+}
+
+class _ViewerHostState extends State<_ViewerHost> {
+  int? shown;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Align(
+            alignment: Alignment.topLeft,
+            child: TextButton(
+              onPressed: () => setState(() => shown = widget.index),
+              child: const Text('open'),
+            ),
+          ),
+          Positioned.fill(
+            child: ImageViewerOverlay(
+              images: images,
+              shownIndex: shown,
+              directorySelector: FakeSelector('/out'),
+              repository: fakeRepo,
+              onIndexChanged: (i) {
+                changed.add(i);
+                setState(() => shown = i);
+              },
+              onClose: () => setState(() => shown = null),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 Future<void> openViewer(
   WidgetTester tester, {
   int index = 0,
@@ -58,23 +103,7 @@ Future<void> openViewer(
         ).copyWith(disableAnimations: disableAnimations),
         child: child!,
       ),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: TextButton(
-            onPressed: () => Navigator.of(context).push(
-              imageViewerRoute(
-                context,
-                images: images,
-                initialIndex: index,
-                directorySelector: FakeSelector('/out'),
-                repository: fakeRepo,
-                onIndexChanged: changed.add,
-              ),
-            ),
-            child: const Text('open'),
-          ),
-        ),
-      ),
+      home: _ViewerHost(index: index),
     ),
   );
   await tester.tap(find.text('open'));
@@ -197,7 +226,7 @@ void main() {
       expect(changed, [1]);
     });
 
-    testWidgets('Close pops the viewer', (tester) async {
+    testWidgets('Close closes the viewer', (tester) async {
       await openViewer(tester);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
@@ -510,39 +539,6 @@ void main() {
     });
   });
 
-  group('route', () {
-    testWidgets('with animations on it fades in over time', (tester) async {
-      await openViewer(tester, settle: false);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 16));
-      final fade = tester.widget<FadeTransition>(
-        find
-            .ancestor(
-              of: find.byType(ImageViewerScreen),
-              matching: find.byType(FadeTransition),
-            )
-            .first,
-      );
-      expect(fade.opacity.value, lessThan(1));
-      await tester.pumpAndSettle();
-    });
-
-    testWidgets('with animations disabled it settles at once', (tester) async {
-      await openViewer(tester, disableAnimations: true, settle: false);
-      await tester.pump();
-      expect(find.byType(ImageViewerScreen), findsOneWidget);
-      final fade = tester.widget<FadeTransition>(
-        find
-            .ancestor(
-              of: find.byType(ImageViewerScreen),
-              matching: find.byType(FadeTransition),
-            )
-            .first,
-      );
-      expect(fade.opacity.value, 1);
-    });
-  });
-
   group('embedded', () {
     var closed = 0;
     final notified = <int>[];
@@ -550,7 +546,6 @@ void main() {
     Widget host({
       int initialIndex = 0,
       bool showStrip = true,
-      bool useHero = true,
       VoidCallback? onClose,
     }) {
       return MaterialApp(
@@ -562,8 +557,7 @@ void main() {
             directorySelector: FakeSelector('/out'),
             repository: fakeRepo,
             showStrip: showStrip,
-            useHero: useHero,
-            onClose: onClose,
+            onClose: onClose ?? () {},
             onIndexChanged: notified.add,
           ),
         ),
@@ -588,16 +582,6 @@ void main() {
     testWidgets('showStrip defaults to showing it', (tester) async {
       await pumpHost(tester, host());
       expect(find.byKey(const Key('viewer-thumb-0')), findsOneWidget);
-    });
-
-    testWidgets('useHero false builds no Hero', (tester) async {
-      await pumpHost(tester, host(useHero: false));
-      expect(find.byType(Hero), findsNothing);
-    });
-
-    testWidgets('useHero defaults to wrapping pages in a Hero', (tester) async {
-      await pumpHost(tester, host());
-      expect(find.byType(Hero), findsWidgets);
     });
 
     testWidgets('Close calls onClose once and stays on the route', (

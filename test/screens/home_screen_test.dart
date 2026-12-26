@@ -9,6 +9,7 @@ import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/models/extraction_result.dart';
 import 'package:epud_image_extractor/providers/epub_providers.dart';
 import 'package:epud_image_extractor/screens/home_screen.dart';
+import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
 import 'package:epud_image_extractor/widgets/image_grid.dart';
 
 // ---------------------------------------------------------------------------
@@ -22,6 +23,9 @@ class _StubbedEpubNotifier extends EpubNotifier {
 
   @override
   EpubState build() => _seed;
+
+  /// Replaces the state, as a new extraction result would.
+  void seed(EpubState next) => state = next;
 }
 
 /// Seeds a successful extraction with [count] images so the grid can scroll.
@@ -551,6 +555,106 @@ void main() {
       );
 
       expect(labelExceeded(tester, 'Extract Images'), isFalse);
+    });
+  });
+
+  group('HomeScreen phone viewer layer', () {
+    const portrait = Size(412, 915);
+    const landscape = Size(915, 412);
+
+    final strip = find.byKey(const Key('viewer-thumb-0'));
+    final pane = find.byKey(const Key('split-pane'));
+
+    Finder ring(WidgetTester tester, int n) {
+      final primary = Theme.of(
+        tester.element(find.byType(GridView)),
+      ).colorScheme.primary;
+      return find.descendant(
+        of: find.bySemanticsLabel('Open image $n'),
+        matching: find.byWidgetPredicate((w) {
+          if (w is! Container) return false;
+          final d = w.foregroundDecoration;
+          if (d is! BoxDecoration) return false;
+          final b = d.border;
+          return b is Border && b.top.width == 3 && b.top.color == primary;
+        }),
+      );
+    }
+
+    testWidgets('a tap opens the layer with the strip over the whole page', (
+      tester,
+    ) async {
+      await _pumpPhoneHomeAt(tester, _stateWithImages(6), portrait);
+      final barCentre = tester.getCenter(find.text('Save All'));
+      await tester.tap(find.bySemanticsLabel('Open image 2'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ImageViewerScreen), findsOneWidget);
+      expect(strip, findsOneWidget);
+      expect(find.text('Image 2 of 6'), findsOneWidget);
+      expect(find.text('EPUB Image Extractor').hitTestable(), findsNothing);
+      expect(find.text('Save All').hitTestable(), findsNothing);
+
+      final result = HitTestResult();
+      tester.binding.hitTestInView(result, barCentre, tester.view.viewId);
+      final viewer = tester.renderObject(find.byType(ImageViewerScreen));
+      expect(result.path.any((e) => e.target == viewer), isTrue);
+    });
+
+    testWidgets('rotating keeps the picture both ways', (tester) async {
+      await _pumpPhoneHomeAt(tester, _stateWithImages(6), portrait);
+      await tester.tap(find.bySemanticsLabel('Open image 2'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next image'));
+      await tester.pumpAndSettle();
+      expect(find.text('Image 3 of 6'), findsOneWidget);
+
+      tester.view.physicalSize = landscape;
+      await tester.pump();
+      expect(pane, findsOneWidget);
+      expect(strip, findsNothing);
+      expect(find.text('Image 3 of 6'), findsOneWidget);
+
+      tester.view.physicalSize = portrait;
+      await tester.pump();
+      expect(pane, findsNothing);
+      expect(strip, findsOneWidget);
+      expect(find.text('Image 3 of 6'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a new extraction result clears the shown picture', (
+      tester,
+    ) async {
+      await _pumpPhoneHomeAt(tester, _stateWithImages(6), portrait);
+      await tester.tap(find.bySemanticsLabel('Open image 2'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ImageViewerScreen), findsOneWidget);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(HomeScreen)),
+      );
+      (container.read(epubProvider.notifier) as _StubbedEpubNotifier).seed(
+        _stateWithImages(4),
+      );
+      await tester.pump();
+      expect(find.byType(ImageViewerScreen), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byType(ImageViewerScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the shown cell has no ring while the layer fades in', (
+      tester,
+    ) async {
+      await _pumpPhoneHomeAt(tester, _stateWithImages(6), portrait);
+      await tester.tap(find.bySemanticsLabel('Open image 2'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(ImageViewerScreen), findsOneWidget);
+      expect(ring(tester, 2), findsNothing);
+      await tester.pumpAndSettle();
     });
   });
 }

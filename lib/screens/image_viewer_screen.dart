@@ -8,7 +8,6 @@ import '../models/book_model.dart';
 import '../repositories/epub_repository.dart';
 import '../services/directory_selector.dart';
 import '../utils/viewer_gesture_logic.dart';
-import 'image_viewer_route.dart';
 
 /// Full-screen viewer: swipe, pinch, drag-down to close, thumbnail strip.
 class ImageViewerScreen extends StatefulWidget {
@@ -19,9 +18,8 @@ class ImageViewerScreen extends StatefulWidget {
     required this.directorySelector,
     required this.repository,
     this.onIndexChanged,
+    required this.onClose,
     this.showStrip = true,
-    this.useHero = true,
-    this.onClose,
   });
 
   final List<BookImage> images;
@@ -35,13 +33,8 @@ class ImageViewerScreen extends StatefulWidget {
   /// Whether the thumbnail strip is shown above the file details.
   final bool showStrip;
 
-  /// Whether each page is wrapped in a [Hero] for the route flight. An
-  /// embedded pane shares its route with the grid, so it turns this off.
-  final bool useHero;
-
-  /// Called to close the viewer (Close button, drag-down release). When null
-  /// the viewer pops its route.
-  final VoidCallback? onClose;
+  /// Called to close the viewer (Close button, drag-down release).
+  final VoidCallback onClose;
 
   @override
   State<ImageViewerScreen> createState() => _ImageViewerScreenState();
@@ -119,14 +112,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     }
   }
 
-  void _close() {
-    final onClose = widget.onClose;
-    if (onClose != null) {
-      onClose();
-    } else {
-      Navigator.of(context).pop();
-    }
-  }
+  void _close() => widget.onClose();
 
   // ---- page helpers -------------------------------------------------------
 
@@ -454,9 +440,6 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
                     ),
                   ),
                 );
-                if (widget.useHero) {
-                  child = Hero(tag: imageHeroTag(i), child: child);
-                }
                 if (i == _index) {
                   final s = _scale * (1 - f * 0.3);
                   child = Transform(

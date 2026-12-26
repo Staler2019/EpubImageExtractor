@@ -13,6 +13,10 @@ import 'image_grid.dart';
 /// Tablet / desktop content: sidebar and gallery side by side. Tapping a
 /// gallery cell slides the sidebar out, collapses the title row, narrows the
 /// gallery and slides a picture pane in from the right.
+///
+/// The shown picture lives in the parent ([shownIndex], [onShow], [onClose]).
+/// While [splitEnabled] is off a tap only reports the cell; the parent shows
+/// the picture its own way.
 class TabletSplitView extends StatefulWidget {
   /// Creates the split view.
   const TabletSplitView({
@@ -24,6 +28,10 @@ class TabletSplitView extends StatefulWidget {
     required this.emptyState,
     required this.closedColumns,
     required this.cacheImageWidth,
+    required this.onShow,
+    required this.onClose,
+    this.shownIndex,
+    this.splitEnabled = true,
     this.repository = const EpubRepository(),
     this.directorySelector = const FilePickerDirectorySelector(),
   });
@@ -48,6 +56,18 @@ class TabletSplitView extends StatefulWidget {
 
   /// Cache width hint for gallery thumbnails (pixels).
   final int cacheImageWidth;
+
+  /// Index of the shown picture, or null when nothing is shown.
+  final int? shownIndex;
+
+  /// Whether a shown picture opens the split view here.
+  final bool splitEnabled;
+
+  /// Called with the index of a tapped cell or of a pane picture change.
+  final ValueChanged<int> onShow;
+
+  /// Called once when the split view starts to close.
+  final VoidCallback onClose;
 
   /// Repository used for single-image save operations.
   final EpubRepository repository;
@@ -94,6 +114,11 @@ class _TabletSplitViewState extends State<TabletSplitView>
       parent: _collapse,
       curve: Easing.standard,
     );
+    final shown = widget.shownIndex;
+    if (widget.splitEnabled && shown != null) {
+      _open = _requested = shown;
+      _controller.value = 1;
+    }
   }
 
   @override
@@ -110,11 +135,34 @@ class _TabletSplitViewState extends State<TabletSplitView>
   @override
   void didUpdateWidget(TabletSplitView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final shown = widget.shownIndex;
     if (!identical(widget.images, oldWidget.images) && _open != null) {
-      _open = _requested = null;
-      _controller.value = 0;
-      _collapse.value = 0;
+      _reset();
+    } else if (oldWidget.splitEnabled && !widget.splitEnabled) {
+      if (_open != null) _reset();
+    } else if (!oldWidget.splitEnabled && widget.splitEnabled) {
+      if (shown != null) {
+        _open = _requested = shown;
+        _controller.value = 1;
+      }
+    } else if (shown == null) {
+      if (oldWidget.shownIndex != null && _open != null && !_reversing) {
+        _reset();
+      }
+    } else if (shown != oldWidget.shownIndex &&
+        _open != null &&
+        shown != _open) {
+      _open = _requested = shown;
     }
+  }
+
+  bool get _reversing => _controller.status == AnimationStatus.reverse;
+
+  /// Closes at once, without the animation.
+  void _reset() {
+    _open = _requested = null;
+    _controller.value = 0;
+    _collapse.value = 0;
   }
 
   @override
@@ -147,14 +195,18 @@ class _TabletSplitViewState extends State<TabletSplitView>
   }
 
   void _openAt(int index) {
-    if (_controller.status == AnimationStatus.reverse) return;
-    final wasClosed = _open == null;
-    setState(() => _open = _requested = index);
-    if (wasClosed) _controller.forward(from: 0);
+    if (_reversing) return;
+    if (widget.splitEnabled) {
+      final wasClosed = _open == null;
+      setState(() => _open = _requested = index);
+      if (wasClosed) _controller.forward(from: 0);
+    }
+    widget.onShow(index);
   }
 
   void _close() {
-    if (_open == null) return;
+    if (_open == null || _reversing) return;
+    widget.onClose();
     _controller.reverse();
   }
 
@@ -267,9 +319,11 @@ class _TabletSplitViewState extends State<TabletSplitView>
               images: images,
               initialIndex: _requested ?? open,
               showStrip: false,
-              useHero: false,
               onClose: _close,
-              onIndexChanged: (i) => setState(() => _open = _requested = i),
+              onIndexChanged: (i) {
+                setState(() => _open = _requested = i);
+                widget.onShow(i);
+              },
               directorySelector: widget.directorySelector,
               repository: widget.repository,
             ),
@@ -338,7 +392,8 @@ class _TabletSplitViewState extends State<TabletSplitView>
               cacheImageWidth: widget.cacheImageWidth,
               directorySelector: widget.directorySelector,
               repository: widget.repository,
-              selectedIndex: _open,
+              selectedIndex: widget.splitEnabled ? _open : widget.shownIndex,
+              showRing: widget.splitEnabled,
               onOpen: _openAt,
               scrollRequest: _scrollRequest,
             ),

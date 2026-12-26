@@ -140,7 +140,6 @@ class _ImageViewerOverlayState extends State<ImageViewerOverlay>
             initialIndex: index,
             directorySelector: widget.directorySelector,
             repository: widget.repository,
-            useHero: false,
             onIndexChanged: (i) {
               _index = i;
               widget.onIndexChanged(i);
