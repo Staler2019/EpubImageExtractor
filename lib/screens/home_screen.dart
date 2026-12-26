@@ -78,6 +78,9 @@ class HomeScreen extends HookConsumerWidget {
     void show(int i) => shown.value = i;
     void close() => shown.value = null;
     final repository = ref.read(epubRepositoryProvider);
+    // Shared by whichever gallery is on screen, so the full-screen layer
+    // flies from and back into its cells.
+    final gridProbe = useMemoized(ImageGridProbe.new);
 
     return UpdatePrompt(
       child: Stack(
@@ -113,6 +116,7 @@ class HomeScreen extends HookConsumerWidget {
                     isSaving: isSaving,
                     shownIndex: shown.value,
                     onShow: show,
+                    gridProbe: gridProbe,
                   ),
             bottomNavigationBar: Responsive.isPhone(context)
                 ? _PhoneActionBar(
@@ -130,6 +134,7 @@ class HomeScreen extends HookConsumerWidget {
                 onIndexChanged: show,
                 onClose: close,
                 repository: repository,
+                gridProbe: gridProbe,
               ),
             ),
         ],
@@ -463,6 +468,7 @@ class _PhoneBody extends HookConsumerWidget {
     required this.isSaving,
     required this.shownIndex,
     required this.onShow,
+    required this.gridProbe,
   });
 
   final BookModel? selectedEpub;
@@ -474,6 +480,9 @@ class _PhoneBody extends HookConsumerWidget {
 
   /// Called with the index of a tapped cell.
   final ValueChanged<int> onShow;
+
+  /// Reports the gallery's cells to the full-screen layer.
+  final ImageGridProbe gridProbe;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -530,6 +539,7 @@ class _PhoneBody extends HookConsumerWidget {
                 onOpen: onShow,
                 selectedIndex: shownIndex,
                 showRing: false,
+                probe: gridProbe,
               ),
             ),
           ),

@@ -4,9 +4,13 @@ import '../models/book_model.dart';
 import '../repositories/epub_repository.dart';
 import '../screens/image_viewer_screen.dart';
 import '../services/directory_selector.dart';
+import 'hero_flight.dart';
+import 'image_grid.dart';
 
 /// Full-screen viewer layer drawn over the whole page while [shownIndex] is
-/// set: fades in over 400 ms, fades out over 200 ms (Motion board).
+/// set: fades in over 400 ms, fades out over 200 ms (Motion board). With a
+/// [gridProbe] whose cell is on screen, the picture flies from that cell on
+/// open and back into the current picture's cell on close.
 ///
 /// The shown index lives in the parent. Closing reports [onClose] at once and
 /// keeps the picture on screen until the fade-out ends; taps are blocked
@@ -21,6 +25,7 @@ class ImageViewerOverlay extends StatefulWidget {
     required this.onClose,
     this.repository = const EpubRepository(),
     this.directorySelector = const FilePickerDirectorySelector(),
+    this.gridProbe,
   });
 
   /// Pictures the viewer pages through.
@@ -41,6 +46,11 @@ class ImageViewerOverlay extends StatefulWidget {
   /// Selector to choose the directory when saving a single image.
   final DirectorySelector directorySelector;
 
+  /// The gallery under the layer: the picture flies from and back into its
+  /// cell. Without it, or while the cell is not on screen, the layer only
+  /// fades.
+  final ImageGridProbe? gridProbe;
+
   @override
   State<ImageViewerOverlay> createState() => _ImageViewerOverlayState();
 }
@@ -55,6 +65,16 @@ class _ImageViewerOverlayState extends State<ImageViewerOverlay>
 
   /// Index on screen; stays set through the fade-out.
   int? _index;
+
+  /// Reports where the viewer draws its current picture, for the flight.
+  final _pictureProbe = ViewerPictureProbe();
+
+  /// Whether the running open or close flies the picture; set as it starts.
+  bool _flying = false;
+
+  bool _canFly(int index) =>
+      widget.gridProbe?.cellRect(index) != null &&
+      !MediaQuery.disableAnimationsOf(context);
 
   bool get _reversing => _controller.status == AnimationStatus.reverse;
 
@@ -91,6 +111,7 @@ class _ImageViewerOverlayState extends State<ImageViewerOverlay>
     final now = widget.shownIndex;
     if (was == null && now != null) {
       _index = now;
+      _flying = _canFly(now);
       _controller.forward(from: 0);
     } else if (was != null && now != null) {
       _index = now;
@@ -118,6 +139,8 @@ class _ImageViewerOverlayState extends State<ImageViewerOverlay>
 
   void _close() {
     if (_reversing) return;
+    final index = _index;
+    _flying = index != null && _canFly(index);
     widget.onClose();
     _controller.reverse();
   }
@@ -126,6 +149,8 @@ class _ImageViewerOverlayState extends State<ImageViewerOverlay>
   Widget build(BuildContext context) {
     final index = _index;
     if (index == null) return const SizedBox.shrink();
+    final gridProbe = widget.gridProbe;
+    final flying = gridProbe != null && _flying && _controller.isAnimating;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -133,19 +158,38 @@ class _ImageViewerOverlayState extends State<ImageViewerOverlay>
       },
       child: AbsorbPointer(
         absorbing: _reversing,
-        child: FadeTransition(
-          opacity: _fade,
-          child: ImageViewerScreen(
-            images: widget.images,
-            initialIndex: index,
-            directorySelector: widget.directorySelector,
-            repository: widget.repository,
-            onIndexChanged: (i) {
-              _index = i;
-              widget.onIndexChanged(i);
-            },
-            onClose: _close,
-          ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            FadeTransition(
+              opacity: _fade,
+              child: ImageViewerScreen(
+                images: widget.images,
+                initialIndex: index,
+                directorySelector: widget.directorySelector,
+                repository: widget.repository,
+                probe: _pictureProbe,
+                hidePicture: flying,
+                onIndexChanged: (i) {
+                  _index = i;
+                  widget.onIndexChanged(i);
+                },
+                onClose: _close,
+              ),
+            ),
+            if (flying)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: HeroFlight(
+                    image: gridProbe.thumbnail(index),
+                    progress: _fade,
+                    cell: () => gridProbe.cellRect(_index ?? index),
+                    shown: _pictureProbe.pictureRect,
+                    area: _pictureProbe.areaRect,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
