@@ -54,3 +54,10 @@ on the same picture (使用者裁定：「換成手機版，停在同一張」);
 while the phone viewer is open switches to the split view on the same picture
 (使用者裁定：「換成分割檢視」). Both switches are immediate, without a transition
 of their own (使用者裁定：「直接切換」).
+The same holds on phones whose width crosses 600 dp when turned
+(使用者裁定：「手機也停在同一張」). The app keeps one shown-picture value and each
+layout draws it its own way (使用者裁定：「改成 Bootstrap 式」): wider than tall and
+at least 600 dp wide → split view, otherwise the full-screen viewer layer. Until
+the thumbnail flight lands (U6c) the full-screen viewer fades only. As in the
+split view (U6a ruling 5), taps on gallery cells during a close animation are
+ignored.
