@@ -1,7 +1,10 @@
 #!/bin/sh
 # Usage: verify-apk-cert.sh <apk> <expected-file>
-# Exits 0 only when the APK has exactly one signer whose certificate SHA-256
-# equals the single value in <expected-file> (64 lowercase hex chars).
+# Runs `apksigner verify -v --print-certs`. Exits 0 only when stdout has exactly
+# one "Number of signers:" line whose value is 1, at least one line containing
+# " certificate SHA-256 digest: " (any prefix: old "Signer #1", build-tools 37
+# "V2 Signer:", "V3.0 Signer:", ...), every such line carries the same value,
+# and that value equals the single value in <expected-file> (64 lowercase hex).
 # Exit codes: 0 match, 1 mismatch/invalid, 2 usage error.
 # apksigner: $APKSIGNER, else newest $ANDROID_HOME/build-tools/*/apksigner.
 set -u
@@ -42,13 +45,33 @@ if [ -z "$apksigner" ] || [ ! -x "$apksigner" ]; then
   exit 1
 fi
 
-certs=$("$apksigner" verify --print-certs "$apk") || { echo "apksigner verify failed" >&2; exit 1; }
-count=$(printf '%s\n' "$certs" | grep -c '^Signer #[0-9][0-9]* certificate SHA-256 digest: ')
-if [ "$count" -ne 1 ]; then
-  echo "expected exactly one signer, found $count" >&2
+certs=$("$apksigner" verify -v --print-certs "$apk") || { echo "apksigner verify failed" >&2; exit 1; }
+
+# On failure, show the public signer lines to help diagnose.
+fail() {
+  echo "$1" >&2
+  printf '%s\n' "$certs" | grep -E 'Signer|digest|Number of signers' >&2
   exit 1
+}
+
+count_lines=$(printf '%s\n' "$certs" | grep -c '^Number of signers: ')
+if [ "$count_lines" != 1 ]; then
+  fail "expected exactly one 'Number of signers' line, found $count_lines"
 fi
-actual=$(printf '%s\n' "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+signers=$(printf '%s\n' "$certs" | sed -n 's/^Number of signers: //p')
+if [ "$signers" != 1 ]; then
+  fail "expected exactly one signer, found ${signers:-none}"
+fi
+
+digests=$(printf '%s\n' "$certs" | sed -n 's/^.* certificate SHA-256 digest: //p')
+if [ -z "$digests" ]; then
+  fail "no certificate digest reported"
+fi
+distinct=$(printf '%s\n' "$digests" | sort -u | grep -c .)
+if [ "$distinct" != 1 ]; then
+  fail "signers report different certificates"
+fi
+actual=$(printf '%s\n' "$digests" | sort -u)
 
 echo "actual:   $actual"
 echo "expected: $expected"
