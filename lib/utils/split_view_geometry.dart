@@ -47,6 +47,15 @@ class SplitViewGeometry {
   /// Left edge of the collapse handle (centred on the divider, never < 0).
   final double handleLeft;
 
+  /// Whether a shown picture uses the split view on a [width] × [height]
+  /// screen: at least [minWidth] wide and wider than tall. Otherwise it is
+  /// shown full screen, as on a phone.
+  static bool usesSplitView(
+    double width,
+    double height, {
+    required double minWidth,
+  }) => width >= minWidth && width > height;
+
   /// Computes the layout for [openProgress] and [collapseProgress] (both
   /// clamped to 0..1) in a row of [totalWidth] whose sidebar is
   /// [sidebarWidth] wide.

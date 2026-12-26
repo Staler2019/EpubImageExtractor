@@ -108,4 +108,37 @@ void main() {
       });
     });
   }
+
+  group('usesSplitView', () {
+    bool uses(double w, double h) =>
+        SplitViewGeometry.usesSplitView(w, h, minWidth: 600);
+
+    test('tablet landscape uses the split view', () {
+      expect(uses(1280, 800), isTrue);
+    });
+
+    test('tablet portrait does not', () {
+      expect(uses(800, 1280), isFalse);
+    });
+
+    test('phone landscape wider than 600 uses the split view', () {
+      expect(uses(915, 412), isTrue);
+    });
+
+    test('phone portrait does not', () {
+      expect(uses(412, 915), isFalse);
+    });
+
+    test('narrower than minWidth does not, even when wider than tall', () {
+      expect(uses(599, 300), isFalse);
+    });
+
+    test('exactly minWidth and wider than tall does', () {
+      expect(uses(600, 599), isTrue);
+    });
+
+    test('a square screen does not', () {
+      expect(uses(600, 600), isFalse);
+    });
+  });
 }
