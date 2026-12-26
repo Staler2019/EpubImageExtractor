@@ -1,14 +1,12 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../models/book_model.dart';
 import '../repositories/epub_repository.dart';
+import '../screens/image_viewer_route.dart';
 import '../services/directory_selector.dart';
 
 /// Widget that displays a grid of extracted images
-class ImageGrid extends StatelessWidget {
+class ImageGrid extends StatefulWidget {
   /// The list of images to display
   final List<BookImage> images;
 
@@ -35,23 +33,46 @@ class ImageGrid extends StatelessWidget {
   });
 
   @override
+  State<ImageGrid> createState() => _ImageGridState();
+}
+
+class _ImageGridState extends State<ImageGrid> {
+  static const double _spacing = 2;
+
+  final ScrollController _scroll = ScrollController();
+  double _cellSize = 0;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (images.isEmpty) {
+    if (widget.images.isEmpty) {
       return const Center(child: Text('No images found'));
     }
 
-    return GridView.builder(
-      padding: EdgeInsets.zero,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        crossAxisSpacing: 2,
-        mainAxisSpacing: 2,
-        childAspectRatio: 1,
-      ),
-      itemCount: images.length,
-      itemBuilder: (context, index) {
-        final image = images[index];
-        return _buildImageCell(context, image, index);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = widget.crossAxisCount;
+        _cellSize = (constraints.maxWidth - _spacing * (cols - 1)) / cols;
+        return GridView.builder(
+          controller: _scroll,
+          padding: EdgeInsets.zero,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: _spacing,
+            mainAxisSpacing: _spacing,
+            childAspectRatio: 1,
+          ),
+          itemCount: widget.images.length,
+          itemBuilder: (context, index) {
+            final image = widget.images[index];
+            return _buildImageCell(context, image, index);
+          },
+        );
       },
     );
   }
@@ -64,319 +85,55 @@ class ImageGrid extends StatelessWidget {
       child: Material(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
         child: InkWell(
-          onTap: () => _showImageDetails(context, image, index),
-          child: Image.memory(
-            image.data,
-            fit: BoxFit.cover,
-            cacheWidth: cacheImageWidth,
-            errorBuilder: (context, error, stackTrace) {
-              return const Center(
-                child: Icon(Icons.broken_image, size: 48, color: Colors.red),
-              );
-            },
+          onTap: () => _openViewer(context, index),
+          child: Hero(
+            tag: imageHeroTag(index),
+            child: Image.memory(
+              image.data,
+              fit: BoxFit.cover,
+              cacheWidth: widget.cacheImageWidth,
+              errorBuilder: (context, error, stackTrace) {
+                return const Center(
+                  child: Icon(Icons.broken_image, size: 48, color: Colors.red),
+                );
+              },
+            ),
           ),
         ),
       ),
     );
   }
 
-  void _showImageDetails(BuildContext context, BookImage image, int index) {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => _ImageDetailDialog(
-        images: images,
+  void _openViewer(BuildContext context, int index) {
+    Navigator.of(context).push(
+      imageViewerRoute(
+        context,
+        images: widget.images,
         initialIndex: index,
-        directorySelector: directorySelector,
-        repository: repository,
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Full-screen image detail dialog with swipe navigation
-// ---------------------------------------------------------------------------
-
-class _ImageDetailDialog extends StatefulWidget {
-  const _ImageDetailDialog({
-    required this.images,
-    required this.initialIndex,
-    required this.directorySelector,
-    required this.repository,
-  });
-
-  final List<BookImage> images;
-  final int initialIndex;
-  final DirectorySelector directorySelector;
-  final EpubRepository repository;
-
-  @override
-  State<_ImageDetailDialog> createState() => _ImageDetailDialogState();
-}
-
-class _ImageDetailDialogState extends State<_ImageDetailDialog> {
-  late int _currentIndex;
-  late final PageController _pageController;
-  bool _isZoomed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _currentIndex = widget.initialIndex;
-    _pageController = PageController(initialPage: widget.initialIndex);
-  }
-
-  @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
-
-  void _goToPrev() {
-    _pageController.previousPage(
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeInOut,
-    );
-  }
-
-  void _goToNext() {
-    _pageController.nextPage(
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeInOut,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final screen = MediaQuery.of(context).size;
-    final image = widget.images[_currentIndex];
-
-    return Dialog(
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: screen.width > 600 ? 48 : 16,
-        vertical: 24,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: screen.height * 0.85),
-        child: Column(
-          children: [
-            AppBar(
-              title: Text(
-                'Image ${_currentIndex + 1} of ${widget.images.length}',
-              ),
-              leading: IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-              actions: [
-                IconButton(
-                  icon: const Icon(Icons.chevron_left),
-                  tooltip: 'Previous image',
-                  onPressed: _currentIndex > 0 ? _goToPrev : null,
-                ),
-                IconButton(
-                  icon: const Icon(Icons.chevron_right),
-                  tooltip: 'Next image',
-                  onPressed: _currentIndex < widget.images.length - 1
-                      ? _goToNext
-                      : null,
-                ),
-              ],
-            ),
-            Expanded(
-              child: PageView.builder(
-                controller: _pageController,
-                // Disable page swiping when the user is panning a zoomed image.
-                physics: _isZoomed
-                    ? const NeverScrollableScrollPhysics()
-                    : const PageScrollPhysics(),
-                itemCount: widget.images.length,
-                onPageChanged: (index) => setState(() {
-                  _currentIndex = index;
-                  _isZoomed = false;
-                }),
-                itemBuilder: (context, index) {
-                  return _ZoomableImage(
-                    image: widget.images[index],
-                    onZoomChanged: (zoomed) {
-                      if (mounted && index == _currentIndex) {
-                        setState(() => _isZoomed = zoomed);
-                      }
-                    },
-                  );
-                },
-              ),
-            ),
-            const Divider(height: 1),
-            // Compact footer: metadata + save button
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          image.name,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${image.mimeType} · ${_formatFileSize(image.data.length)}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  FilledButton.icon(
-                    icon: const Icon(Icons.save_alt, size: 18),
-                    label: const Text('Save'),
-                    onPressed: () => _saveImage(context, image),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        directorySelector: widget.directorySelector,
+        repository: widget.repository,
+        onIndexChanged: _ensureVisible,
       ),
     );
   }
 
-  String _formatFileSize(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-
-  Future<void> _saveImage(BuildContext context, BookImage image) async {
-    String? dirPath;
-    try {
-      dirPath = await widget.directorySelector.selectDirectory(context);
-    } on PlatformException catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Unable to open directory picker: ${e.message ?? e.code}',
-            ),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-      return;
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Unexpected error selecting directory: $e'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-      return;
+  /// Jumps the grid so the cell of [index] is on screen before the close
+  /// flight lands on it.
+  void _ensureVisible(int index) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final rowTop = (index ~/ widget.crossAxisCount) * (_cellSize + _spacing);
+    final rowBottom = rowTop + _cellSize;
+    double? target;
+    if (rowTop < position.pixels) {
+      target = rowTop;
+    } else if (rowBottom > position.pixels + position.viewportDimension) {
+      target = rowBottom - position.viewportDimension;
     }
-
-    if (dirPath == null || dirPath.isEmpty) return;
-
-    try {
-      final savedPath = await widget.repository.saveImage(image, dirPath);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Image saved to $savedPath'),
-            duration: const Duration(seconds: 3),
-            action: SnackBarAction(label: 'OK', onPressed: () {}),
-          ),
-        );
-      }
-    } on FileSystemException catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Failed to save image: ${e.osError?.message ?? e.message}',
-            ),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to save image: $e'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
+    if (target != null) {
+      _scroll.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
     }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Zoomable image that reports zoom state to its parent
-// ---------------------------------------------------------------------------
-
-class _ZoomableImage extends StatefulWidget {
-  const _ZoomableImage({required this.image, required this.onZoomChanged});
-
-  final BookImage image;
-  final void Function(bool isZoomed) onZoomChanged;
-
-  @override
-  State<_ZoomableImage> createState() => _ZoomableImageState();
-}
-
-class _ZoomableImageState extends State<_ZoomableImage> {
-  late final TransformationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TransformationController();
-    _controller.addListener(_onTransformChanged);
-  }
-
-  @override
-  void dispose() {
-    _controller.removeListener(_onTransformChanged);
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onTransformChanged() {
-    // getMaxScaleOnAxis() > 1.01 guards against floating-point noise at rest.
-    widget.onZoomChanged(_controller.value.getMaxScaleOnAxis() > 1.01);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return InteractiveViewer(
-      transformationController: _controller,
-      minScale: 0.5,
-      maxScale: 4.0,
-      child: Image.memory(
-        widget.image.data,
-        fit: BoxFit.contain,
-        width: double.infinity,
-        height: double.infinity,
-        errorBuilder: (context, error, stackTrace) => const Center(
-          child: Icon(Icons.broken_image, size: 64, color: Colors.red),
-        ),
-      ),
-    );
   }
 }

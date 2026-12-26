@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
+import 'package:epud_image_extractor/screens/image_viewer_route.dart';
+import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
 import 'package:epud_image_extractor/widgets/image_grid.dart';
 
 void main() {
@@ -70,7 +72,7 @@ void main() {
       expect(delegate.childAspectRatio, 1);
     });
 
-    testWidgets('shows image details dialog when image is tapped', (
+    testWidgets('opens the full-screen viewer when an image is tapped', (
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
@@ -79,24 +81,26 @@ void main() {
         ),
       );
 
-      // Tap on the first image
+      // Each cell carries a Hero for the open/close flight
+      expect(find.byType(Hero), findsNWidgets(testImages.length));
+      final hero = tester.widget<Hero>(find.byType(Hero).first);
+      expect(hero.tag, imageHeroTag(0));
+
       await tester.tap(find.bySemanticsLabel('Open image 1'));
       await tester.pumpAndSettle();
 
-      // Verify dialog is shown with image details
-      expect(find.byType(Dialog), findsOneWidget);
-      // AppBar title shows current position
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.byType(ImageViewerScreen), findsOneWidget);
       expect(find.text('Image 1 of 2'), findsOneWidget);
-      // Footer shows file name and combined mime·size label
       expect(find.text('test_image1.jpg'), findsWidgets);
       expect(find.text('image/jpeg · 4 B'), findsOneWidget);
 
-      // Close the dialog
-      await tester.tap(find.byIcon(Icons.close));
+      // Close the viewer
+      await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
 
-      // Verify dialog is closed
-      expect(find.byType(Dialog), findsNothing);
+      expect(find.byType(ImageViewerScreen), findsNothing);
+      expect(find.byType(GridView), findsOneWidget);
     });
 
     testWidgets('respects crossAxisCount parameter', (
