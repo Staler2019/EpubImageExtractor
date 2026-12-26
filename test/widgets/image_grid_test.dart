@@ -328,6 +328,105 @@ void main() {
       }
     });
   });
+
+  group('probe', () {
+    final many = [
+      for (var i = 1; i <= 30; i++)
+        BookImage(
+          id: 'image$i',
+          name: 'test_image$i.jpg',
+          mimeType: 'image/jpeg',
+          data: Uint8List.fromList([1, 2, 3, 4]),
+        ),
+    ];
+
+    Widget grid(ImageGridProbe probe, {Key? key}) => MaterialApp(
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 20, top: 30),
+            child: SizedBox(
+              width: 400,
+              height: 400,
+              child: ImageGrid(
+                key: key,
+                images: many,
+                crossAxisCount: 3,
+                cacheImageWidth: 120,
+                probe: probe,
+                onOpen: _ignore,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Future<void> pumpGrid(WidgetTester tester, ImageGridProbe probe) async {
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(grid(probe));
+    }
+
+    Finder cell(int n) => find.bySemanticsLabel('Open image $n');
+
+    testWidgets('(a) a visible cell reports its on-screen rect', (
+      tester,
+    ) async {
+      final probe = ImageGridProbe();
+      await pumpGrid(tester, probe);
+      expect(probe.cellRect(0), tester.getRect(cell(1)));
+      expect(probe.cellRect(4), tester.getRect(cell(5)));
+    });
+
+    testWidgets('(b) a cell scrolled out of the viewport reports null', (
+      tester,
+    ) async {
+      final probe = ImageGridProbe();
+      await pumpGrid(tester, probe);
+      tester.widget<GridView>(find.byType(GridView)).controller!.jumpTo(300);
+      await tester.pump();
+      expect(probe.cellRect(0), isNull);
+      expect(probe.cellRect(9), tester.getRect(cell(10)));
+      expect(probe.cellRect(29), isNull);
+    });
+
+    testWidgets("(c) thumbnail is the provider of the cell's Image", (
+      tester,
+    ) async {
+      final probe = ImageGridProbe();
+      await pumpGrid(tester, probe);
+      final image = tester.widget<Image>(
+        find.descendant(of: cell(3), matching: find.byType(Image)),
+      );
+      expect(probe.thumbnail(2), image.image);
+    });
+
+    testWidgets('(d) after the grid is disposed the probe reports null', (
+      tester,
+    ) async {
+      final probe = ImageGridProbe();
+      await pumpGrid(tester, probe);
+      expect(probe.cellRect(0), isNotNull);
+      await tester.pumpWidget(const SizedBox());
+      expect(probe.cellRect(0), isNull);
+    });
+
+    testWidgets('(e) a new grid taking over the probe keeps it attached', (
+      tester,
+    ) async {
+      final probe = ImageGridProbe();
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(grid(probe, key: const ValueKey('A')));
+      expect(probe.cellRect(0), isNotNull);
+      await tester.pumpWidget(grid(probe, key: const ValueKey('B')));
+      expect(probe.cellRect(0), isNotNull);
+    });
+  });
 }
 
 void _ignore(int index) {}

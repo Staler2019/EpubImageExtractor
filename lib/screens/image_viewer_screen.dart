@@ -10,7 +10,30 @@ import 'package:flutter/services.dart';
 import '../models/book_model.dart';
 import '../repositories/epub_repository.dart';
 import '../services/directory_selector.dart';
+import '../utils/hero_rect.dart';
 import '../utils/viewer_gesture_logic.dart';
+
+/// Reports where an [ImageViewerScreen] draws its current picture, for the
+/// thumbnail flight. One probe can serve several viewers in turn: it follows
+/// the viewer that attached last.
+class ViewerPictureProbe {
+  _ImageViewerScreenState? _state;
+
+  /// The global rect where the current page draws a picture of size
+  /// [picture]: its contain fit in the picture area, through the page's
+  /// zoom, pan and drag-down. Null before layout.
+  Rect? pictureRect(Size picture) => _state?._pictureRect(picture);
+
+  /// The global rect of the picture area, the box every page is clipped to.
+  /// Null before layout.
+  Rect? areaRect() => _state?._areaRect();
+
+  void _attach(_ImageViewerScreenState state) => _state = state;
+
+  void _detach(_ImageViewerScreenState state) {
+    if (_state == state) _state = null;
+  }
+}
 
 /// Full-screen viewer: swipe, pinch, drag-down to close, thumbnail strip.
 class ImageViewerScreen extends StatefulWidget {
@@ -24,6 +47,8 @@ class ImageViewerScreen extends StatefulWidget {
     this.onChromeHiddenChanged,
     required this.onClose,
     this.showStrip = true,
+    this.probe,
+    this.hidePicture = false,
   });
 
   final List<BookImage> images;
@@ -42,6 +67,13 @@ class ImageViewerScreen extends StatefulWidget {
 
   /// Called to close the viewer (Close button, drag-down release).
   final VoidCallback onClose;
+
+  /// Reports where the current picture is drawn while this viewer is mounted.
+  final ViewerPictureProbe? probe;
+
+  /// Whether the current page's picture is left undrawn (opacity 0), for a
+  /// flight drawing it instead. Other pages and all gestures are unchanged.
+  final bool hidePicture;
 
   @override
   State<ImageViewerScreen> createState() => _ImageViewerScreenState();
@@ -68,6 +100,12 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   late final AnimationController _chrome;
 
   Size _box = Size.zero;
+
+  /// The picture area's element, for its on-screen position.
+  BuildContext? _areaContext;
+
+  /// The current page's scale as last built, drag-down shrink included.
+  double _pageScale = 1;
 
   // transform of the current page
   double _scale = 1;
@@ -107,6 +145,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         });
       });
     _chrome = AnimationController(vsync: this, duration: Durations.short4);
+    widget.probe?._attach(this);
   }
 
   @override
@@ -119,6 +158,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
 
   @override
   void dispose() {
+    widget.probe?._detach(this);
     if (_hidden) _setSystemBars(hidden: false);
     _chrome.dispose();
     _spring.dispose();
@@ -130,6 +170,10 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   @override
   void didUpdateWidget(ImageViewerScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.probe, oldWidget.probe)) {
+      oldWidget.probe?._detach(this);
+      widget.probe?._attach(this);
+    }
     if (widget.initialIndex != oldWidget.initialIndex) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || widget.initialIndex == _index) return;
@@ -139,6 +183,36 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   }
 
   void _close() => widget.onClose();
+
+  // ---- probe --------------------------------------------------------------
+
+  RenderBox? get _areaBox {
+    final box = _areaContext?.findRenderObject();
+    if (!mounted || box is! RenderBox || !box.attached || !box.hasSize) {
+      return null;
+    }
+    return box;
+  }
+
+  Rect? _areaRect() {
+    final box = _areaBox;
+    if (box == null) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  Rect? _pictureRect(Size picture) {
+    final box = _areaBox;
+    if (box == null) return null;
+    final fit = containFitRect(picture, Offset.zero & _box);
+    final s = _pageScale;
+    final local = Rect.fromLTWH(
+      fit.left * s + _offset.dx,
+      fit.top * s + _offset.dy + _dragDy,
+      fit.width * s,
+      fit.height * s,
+    );
+    return local.shift(box.localToGlobal(Offset.zero));
+  }
 
   // ---- chrome toggle ------------------------------------------------------
 
@@ -447,6 +521,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     final cs = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
     final f = (_dragDy / size.height).clamp(0.0, 1.0);
+    _pageScale = _scale * (1 - f * 0.3);
     final bars = 1 - (f * 4).clamp(0.0, 1.0);
     final image = widget.images[_index];
 
@@ -528,8 +603,10 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
 
   Widget _buildPictureArea(double f) {
     return LayoutBuilder(
+      key: const Key('viewer-picture-area'),
       builder: (context, constraints) {
         _box = constraints.biggest;
+        _areaContext = context;
         return Listener(
           behavior: HitTestBehavior.opaque,
           onPointerDown: _onPointerDown,
@@ -560,6 +637,9 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
                   ),
                 );
                 if (i == _index) {
+                  if (widget.hidePicture) {
+                    child = Opacity(opacity: 0, child: child);
+                  }
                   final s = _scale * (1 - f * 0.3);
                   child = Transform(
                     key: const Key('viewer-current-transform'),

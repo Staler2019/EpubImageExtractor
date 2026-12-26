@@ -1,10 +1,49 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../models/book_model.dart';
 import '../repositories/epub_repository.dart';
 import '../services/directory_selector.dart';
+
+/// Reports where an [ImageGrid]'s cells are on screen, for the thumbnail
+/// flight. One probe can serve several grids in turn: it follows the grid
+/// that attached last.
+class ImageGridProbe {
+  _ImageGridState? _state;
+  ImageGrid? _last;
+
+  /// The global rect of the cell at [index] while its row lies inside the
+  /// grid's viewport vertically (its horizontal position may be off screen),
+  /// else null. Null while no grid is attached or laid out.
+  Rect? cellRect(int index) => _state?._cellRect(index);
+
+  /// The image provider the cell at [index] draws its thumbnail with, so a
+  /// resolve hits the thumbnail already decoded for that cell.
+  ImageProvider thumbnail(int index) {
+    final grid = _state?.widget ?? _last;
+    if (grid == null || index < 0 || index >= grid.images.length) {
+      return MemoryImage(Uint8List(0));
+    }
+    return ResizeImage.resizeIfNeeded(
+      grid.cacheImageWidth,
+      null,
+      MemoryImage(grid.images[index].data),
+    );
+  }
+
+  void _attach(_ImageGridState state) {
+    _state = state;
+    _last = state.widget;
+  }
+
+  void _detach(_ImageGridState state) {
+    if (_state != state) return;
+    _last = state.widget;
+    _state = null;
+  }
+}
 
 /// Widget that displays a grid of extracted images
 class ImageGrid extends StatefulWidget {
@@ -38,6 +77,9 @@ class ImageGrid extends StatefulWidget {
   /// resized.
   final int scrollRequest;
 
+  /// Reports this grid's cell rects while it is mounted.
+  final ImageGridProbe? probe;
+
   /// Creates a new ImageGrid instance
   const ImageGrid({
     super.key,
@@ -46,6 +88,7 @@ class ImageGrid extends StatefulWidget {
     this.selectedIndex,
     this.showRing = true,
     this.scrollRequest = 0,
+    this.probe,
     this.crossAxisCount = 3,
     this.cacheImageWidth = 300,
     this.directorySelector = const FilePickerDirectorySelector(),
@@ -65,8 +108,18 @@ class _ImageGridState extends State<ImageGrid> {
   int? _lastSelected;
 
   @override
+  void initState() {
+    super.initState();
+    widget.probe?._attach(this);
+  }
+
+  @override
   void didUpdateWidget(ImageGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.probe, oldWidget.probe)) {
+      oldWidget.probe?._detach(this);
+      widget.probe?._attach(this);
+    }
     final selected = widget.selectedIndex;
     if (selected == null) return;
     // A change from no selection (the split opening) does not scroll: the
@@ -85,6 +138,7 @@ class _ImageGridState extends State<ImageGrid> {
 
   @override
   void dispose() {
+    widget.probe?._detach(this);
     _scroll.dispose();
     super.dispose();
   }
@@ -136,6 +190,26 @@ class _ImageGridState extends State<ImageGrid> {
 
   double _rowTop(int index, double cellSize, int cols) =>
       (index ~/ cols) * (cellSize + _spacing);
+
+  Rect? _cellRect(int index) {
+    if (!mounted || index < 0 || index >= widget.images.length) return null;
+    if (_columns == 0 || !_scroll.hasClients) return null;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    final position = _scroll.position;
+    if (!position.hasPixels || !position.hasViewportDimension) return null;
+    final top = _rowTop(index, _cellSize, _columns);
+    final pixels = position.pixels;
+    if (top + _cellSize <= pixels ||
+        top >= pixels + position.viewportDimension) {
+      return null;
+    }
+    final col = index % _columns;
+    final origin = box.localToGlobal(
+      Offset(col * (_cellSize + _spacing), top - pixels),
+    );
+    return origin & Size.square(_cellSize);
+  }
 
   Widget _buildImageCell(BuildContext context, BookImage image, int index) {
     final selected = widget.showRing && index == widget.selectedIndex;

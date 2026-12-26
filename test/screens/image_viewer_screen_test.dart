@@ -7,6 +7,7 @@ import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/repositories/epub_repository.dart';
 import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
 import 'package:epud_image_extractor/services/directory_selector.dart';
+import 'package:epud_image_extractor/utils/hero_rect.dart';
 import 'package:epud_image_extractor/widgets/image_viewer_overlay.dart';
 
 class FakeSelector implements DirectorySelector {
@@ -926,6 +927,100 @@ void main() {
       await tapPicture(tester);
       await tapPicture(tester);
       expect(calls, [true, false]);
+    });
+  });
+
+  group('probe', () {
+    const picture = Size(300, 400);
+    final area = find.byKey(const Key('viewer-picture-area'));
+
+    Future<ViewerPictureProbe> pumpProbed(
+      WidgetTester tester, {
+      bool hidePicture = false,
+    }) async {
+      final probe = ViewerPictureProbe();
+      tester.view.physicalSize = const Size(384, 854);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ImageViewerScreen(
+            images: images,
+            initialIndex: 0,
+            directorySelector: FakeSelector('/out'),
+            repository: fakeRepo,
+            onClose: () {},
+            probe: probe,
+            hidePicture: hidePicture,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return probe;
+    }
+
+    Finder hiddenCurrentImage() => find.ancestor(
+      of: find.descendant(
+        of: find.byKey(const Key('viewer-current-transform')),
+        matching: find.byType(Image),
+      ),
+      matching: find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0),
+    );
+
+    testWidgets('(o) areaRect is the picture area on screen', (tester) async {
+      final probe = await pumpProbed(tester);
+      expect(probe.areaRect(), tester.getRect(area));
+    });
+
+    testWidgets('(a) unzoomed, pictureRect is the contain fit in the area', (
+      tester,
+    ) async {
+      final probe = await pumpProbed(tester);
+      expect(
+        probe.pictureRect(picture),
+        containFitRect(picture, tester.getRect(area)),
+      );
+    });
+
+    testWidgets('(b) zoomed 2x about the centre, the rect is transformed', (
+      tester,
+    ) async {
+      final probe = await pumpProbed(tester);
+      final box = tester.getRect(area);
+      final c = box.center;
+      final a = await tester.startGesture(c - const Offset(40, 0));
+      final b = await tester.startGesture(c + const Offset(40, 0));
+      await moveBoth(tester, a, b, const Offset(-40, 0), const Offset(40, 0));
+      await a.up();
+      await b.up();
+      await tester.pumpAndSettle();
+      final m = currentTransform(tester).storage;
+      final s = m[0];
+      expect(s, greaterThan(1.5));
+      final fit = containFitRect(picture, Offset.zero & box.size);
+      final expected = Rect.fromLTWH(
+        fit.left * s + m[12],
+        fit.top * s + m[13],
+        fit.width * s,
+        fit.height * s,
+      ).shift(box.topLeft);
+      final got = probe.pictureRect(picture)!;
+      expect(got.left, closeTo(expected.left, 0.01));
+      expect(got.top, closeTo(expected.top, 0.01));
+      expect(got.width, closeTo(expected.width, 0.01));
+      expect(got.height, closeTo(expected.height, 0.01));
+      expect(got.width, closeTo(fit.width * 2, fit.width * 0.1));
+    });
+
+    testWidgets('(c) hidePicture draws the current page at opacity 0 and '
+        'still pages', (tester) async {
+      await pumpProbed(tester);
+      expect(hiddenCurrentImage(), findsNothing);
+      await pumpProbed(tester, hidePicture: true);
+      expect(hiddenCurrentImage(), findsOneWidget);
+      await flingLeft(tester);
+      expect(find.text('Image 2 of 3'), findsOneWidget);
+      expect(hiddenCurrentImage(), findsOneWidget);
     });
   });
 }
