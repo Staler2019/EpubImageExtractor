@@ -109,6 +109,7 @@ class HomeScreen extends HookConsumerWidget {
                     splitEnabled: split,
                     onShow: show,
                     onClose: close,
+                    gridProbe: gridProbe,
                   )
                 : _PhoneBody(
                     selectedEpub: selectedEpub,

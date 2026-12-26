@@ -6,8 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
+import 'package:epud_image_extractor/utils/hero_rect.dart';
 import 'package:epud_image_extractor/widgets/image_grid.dart';
 import 'package:epud_image_extractor/widgets/tablet_split_view.dart';
+
+import '../helpers/png_fixture.dart';
 
 List<BookImage> _makeImages() => [
   for (var i = 1; i <= 3; i++)
@@ -841,8 +844,247 @@ void main() {
       expect(handleOpacity(tester), 1);
     });
   });
+
+  group('flight', () {
+    const picture = Size(300, 400);
+    final flight = find.byKey(const Key('hero-flight'));
+    final paneArea = find.descendant(
+      of: find.byKey(const Key('split-pane')),
+      matching: find.byKey(const Key('viewer-picture-area')),
+    );
+
+    Future<List<BookImage>> pumpFlightSplit(
+      WidgetTester tester, {
+      bool disableAnimations = false,
+    }) async {
+      final png = await makePng(tester, 300, 400);
+      final pngs = [
+        for (var i = 1; i <= 3; i++)
+          BookImage(
+            id: 'image$i',
+            name: 'test_image$i.png',
+            mimeType: 'image/png',
+            data: Uint8List.fromList(png),
+          ),
+      ];
+      await _pumpFlightHost(
+        tester,
+        images: pngs,
+        disableAnimations: disableAnimations,
+      );
+      await precacheThumbnails(tester, tester.element(find.byType(GridView)), [
+        for (final image in pngs)
+          ResizeImage.resizeIfNeeded(300, null, MemoryImage(image.data)),
+      ]);
+      return pngs;
+    }
+
+    /// The flight's drawImageRect destination in global coordinates, or
+    /// null when it drew no picture.
+    Rect? paintedDst(WidgetTester tester) {
+      Rect? dst;
+      expect(
+        flight,
+        paints..everything((method, args) {
+          if (method == #drawImageRect && dst == null) dst = args[2] as Rect;
+          return true;
+        }),
+      );
+      return dst?.shift(tester.getTopLeft(flight));
+    }
+
+    Rect fitted(WidgetTester tester) =>
+        containFitRect(picture, tester.getRect(paneArea));
+
+    void expectRect(Rect? actual, Rect expected) {
+      expect(actual, isNotNull);
+      expect(actual!.left, closeTo(expected.left, 0.5));
+      expect(actual.top, closeTo(expected.top, 0.5));
+      expect(actual.right, closeTo(expected.right, 0.5));
+      expect(actual.bottom, closeTo(expected.bottom, 0.5));
+    }
+
+    /// Where [dst] lies between [from] (0) and [to] (1); fails unless [dst]
+    /// is that lerp.
+    double progressBetween(Rect dst, Rect from, Rect to) {
+      final p = (dst.width - from.width) / (to.width - from.width);
+      expectRect(dst, Rect.lerp(from, to, p)!);
+      return p;
+    }
+
+    testWidgets('(a) opening flies the thumbnail into the moving pane', (
+      tester,
+    ) async {
+      await pumpFlightSplit(tester);
+      await tester.tap(_cell(2));
+      await tester.pump();
+      final lefts = <double>[];
+      for (final ms in [100, 200]) {
+        await tester.pump(const Duration(milliseconds: 100));
+        final cell = tester.getRect(_cell(2));
+        final p = Easing.emphasizedDecelerate.transform(ms / 400);
+        expectRect(paintedDst(tester), Rect.lerp(cell, fitted(tester), p)!);
+        lefts.add(tester.getRect(paneArea).left);
+      }
+      expect(lefts[1], lessThan(lefts[0]));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('(b) once settled there is no flight', (tester) async {
+      await pumpFlightSplit(tester);
+      await tester.tap(_cell(2));
+      await tester.pumpAndSettle();
+      expect(flight, findsNothing);
+    });
+
+    testWidgets('(c) Close flies back towards the current cell', (
+      tester,
+    ) async {
+      await pumpFlightSplit(tester);
+      await tester.tap(_cell(2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next image'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final p1 = progressBetween(
+        paintedDst(tester)!,
+        tester.getRect(_cell(3)),
+        fitted(tester),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      final p2 = progressBetween(
+        paintedDst(tester)!,
+        tester.getRect(_cell(3)),
+        fitted(tester),
+      );
+      expect(p1, lessThan(1));
+      expect(p2, greaterThan(0));
+      expect(p2, lessThan(p1));
+      await tester.pumpAndSettle();
+      expect(flight, findsNothing);
+    });
+
+    testWidgets('(d) Close with the gallery collapsed still flies', (
+      tester,
+    ) async {
+      await pumpFlightSplit(tester);
+      await tester.tap(_cell(2));
+      await tester.pumpAndSettle();
+      await _tapHandle(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(paintedDst(tester), isNotNull);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('(e) back during the open reverses the flight from there', (
+      tester,
+    ) async {
+      await pumpFlightSplit(tester);
+      await tester.tap(_cell(2));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final before = paintedDst(tester)!.width - tester.getRect(_cell(2)).width;
+      await tester.binding.handlePopRoute();
+      // The reverse starts on this frame, from where the open was.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      final after = paintedDst(tester)!.width - tester.getRect(_cell(2)).width;
+      expect(after, greaterThan(0));
+      expect(after, lessThan(before));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('(f) with animations disabled there is no flight', (
+      tester,
+    ) async {
+      await pumpFlightSplit(tester, disableAnimations: true);
+      await tester.tap(_cell(2));
+      await tester.pump();
+      expect(flight, findsNothing);
+      expect(find.byType(ImageViewerScreen), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      expect(flight, findsNothing);
+    });
+
+    testWidgets('(g) turning to portrait mid-flight ends the flight', (
+      tester,
+    ) async {
+      final pngs = await pumpFlightSplit(tester);
+      await tester.tap(_cell(2));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(paintedDst(tester), isNotNull);
+      await _pumpFlightHost(tester, images: pngs, splitEnabled: false);
+      expect(flight, findsNothing);
+      await tester.pumpAndSettle();
+      expect(flight, findsNothing);
+    });
+  });
 }
 
 void _ignoreShow(int index) {}
 
 void _ignoreClose() {}
+
+/// The split view over generated pictures, with thumbnails decoded at 300 px
+/// so they keep the pictures' exact aspect ratio.
+Future<void> _pumpFlightHost(
+  WidgetTester tester, {
+  required List<BookImage> images,
+  bool disableAnimations = false,
+  bool splitEnabled = true,
+}) async {
+  tester.view.physicalSize = const Size(1280, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(disableAnimations: disableAnimations),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: _FlightSplitHost(images: images, splitEnabled: splitEnabled),
+      ),
+    ),
+  );
+}
+
+class _FlightSplitHost extends StatefulWidget {
+  const _FlightSplitHost({required this.images, required this.splitEnabled});
+
+  final List<BookImage> images;
+  final bool splitEnabled;
+
+  @override
+  State<_FlightSplitHost> createState() => _FlightSplitHostState();
+}
+
+class _FlightSplitHostState extends State<_FlightSplitHost> {
+  int? shown;
+
+  @override
+  Widget build(BuildContext context) {
+    return TabletSplitView(
+      title: 'Split title',
+      sidebar: const Text('SIDEBAR'),
+      sidebarWidth: 300,
+      images: widget.images,
+      emptyState: const Text('EMPTY'),
+      closedColumns: 4,
+      cacheImageWidth: 300,
+      shownIndex: shown,
+      splitEnabled: widget.splitEnabled,
+      onShow: (i) => setState(() => shown = i),
+      onClose: () => setState(() => shown = null),
+    );
+  }
+}

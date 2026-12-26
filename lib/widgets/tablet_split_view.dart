@@ -8,6 +8,7 @@ import '../screens/image_viewer_screen.dart';
 import '../services/directory_selector.dart';
 import '../utils/responsive.dart';
 import '../utils/split_view_geometry.dart';
+import 'hero_flight.dart';
 import 'image_grid.dart';
 
 /// Tablet / desktop content: sidebar and gallery side by side. Tapping a
@@ -17,6 +18,9 @@ import 'image_grid.dart';
 /// The shown picture lives in the parent ([shownIndex], [onShow], [onClose]).
 /// While [splitEnabled] is off a tap only reports the cell; the parent shows
 /// the picture its own way.
+///
+/// The tapped thumbnail flies from its cell into the pane on open, and back
+/// into the current picture's cell on close, while its cell is on screen.
 class TabletSplitView extends StatefulWidget {
   /// Creates the split view.
   const TabletSplitView({
@@ -34,6 +38,7 @@ class TabletSplitView extends StatefulWidget {
     this.splitEnabled = true,
     this.repository = const EpubRepository(),
     this.directorySelector = const FilePickerDirectorySelector(),
+    this.gridProbe,
   });
 
   /// Title shown in the title row while the split view is closed.
@@ -75,6 +80,11 @@ class TabletSplitView extends StatefulWidget {
   /// Selector to choose the directory when saving a single image.
   final DirectorySelector directorySelector;
 
+  /// Reports the gallery's cells; shared with the parent's full-screen layer,
+  /// which shows the picture while [splitEnabled] is off. When null the
+  /// split view keeps its own.
+  final ImageGridProbe? gridProbe;
+
   @override
   State<TabletSplitView> createState() => _TabletSplitViewState();
 }
@@ -101,6 +111,27 @@ class _TabletSplitViewState extends State<TabletSplitView>
 
   /// The pane's bars are hidden by a tap on its picture; the handle follows.
   bool _chromeHidden = false;
+
+  ImageGridProbe? _ownGridProbe;
+
+  ImageGridProbe get _gridProbe =>
+      widget.gridProbe ?? (_ownGridProbe ??= ImageGridProbe());
+
+  /// Reports where the pane draws its current picture, for the flight.
+  final _pictureProbe = ViewerPictureProbe();
+
+  /// The picture flying in the running open or close, if any.
+  int? _flyIndex;
+  bool _flying = false;
+
+  bool _canFly(int index) =>
+      _gridProbe.cellRect(index) != null &&
+      !MediaQuery.disableAnimationsOf(context);
+
+  void _land() {
+    _flyIndex = null;
+    _flying = false;
+  }
 
   @override
   void initState() {
@@ -163,6 +194,7 @@ class _TabletSplitViewState extends State<TabletSplitView>
 
   /// Closes at once, without the animation.
   void _reset() {
+    _land();
     _open = _requested = null;
     _chromeHidden = false;
     _controller.value = 0;
@@ -179,8 +211,13 @@ class _TabletSplitViewState extends State<TabletSplitView>
   void _onStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed) {
       // The first post-frame scroll ran at the still-wide width.
-      setState(() => _scrollRequest++);
-    } else if (status == AnimationStatus.dismissed && _open != null) {
+      setState(() {
+        _scrollRequest++;
+        _land();
+      });
+    } else if (status == AnimationStatus.dismissed) {
+      _land();
+      if (_open == null) return;
       setState(() {
         _open = _requested = null;
         _chromeHidden = false;
@@ -206,13 +243,20 @@ class _TabletSplitViewState extends State<TabletSplitView>
     if (widget.splitEnabled) {
       final wasClosed = _open == null;
       setState(() => _open = _requested = index);
-      if (wasClosed) _controller.forward(from: 0);
+      if (wasClosed) {
+        _flyIndex = index;
+        _flying = _canFly(index);
+        _controller.forward(from: 0);
+      }
     }
     widget.onShow(index);
   }
 
   void _close() {
-    if (_open == null || _reversing) return;
+    final open = _open;
+    if (open == null || _reversing) return;
+    _flyIndex = open;
+    _flying = _canFly(open);
     widget.onClose();
     _controller.reverse();
   }
@@ -272,6 +316,9 @@ class _TabletSplitViewState extends State<TabletSplitView>
     );
     final images = widget.images;
     final open = _open;
+    final flyIndex = _flyIndex;
+    final flying = _flying && _controller.isAnimating && flyIndex != null;
+    final gridProbe = _gridProbe;
 
     return Stack(
       children: [
@@ -326,6 +373,8 @@ class _TabletSplitViewState extends State<TabletSplitView>
               images: images,
               initialIndex: _requested ?? open,
               showStrip: false,
+              probe: _pictureProbe,
+              hidePicture: flying,
               onClose: _close,
               onChromeHiddenChanged: (h) => setState(() => _chromeHidden = h),
               onIndexChanged: (i) {
@@ -366,6 +415,18 @@ class _TabletSplitViewState extends State<TabletSplitView>
                     ),
                   ),
                 ),
+              ),
+            ),
+          ),
+        if (flying && images != null)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: HeroFlight(
+                image: gridProbe.thumbnail(flyIndex),
+                progress: _progress,
+                cell: () => gridProbe.cellRect(flyIndex),
+                shown: _pictureProbe.pictureRect,
+                area: _pictureProbe.areaRect,
               ),
             ),
           ),
@@ -416,6 +477,7 @@ class _TabletSplitViewState extends State<TabletSplitView>
               showRing: widget.splitEnabled,
               onOpen: _openAt,
               scrollRequest: _scrollRequest,
+              probe: _gridProbe,
             ),
           ),
         ],

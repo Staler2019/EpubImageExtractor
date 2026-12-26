@@ -9,6 +9,10 @@ import 'package:epud_image_extractor/models/extraction_result.dart';
 import 'package:epud_image_extractor/providers/epub_providers.dart';
 import 'package:epud_image_extractor/screens/home_screen.dart';
 import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
+import 'package:epud_image_extractor/utils/hero_rect.dart';
+import 'package:epud_image_extractor/widgets/image_grid.dart';
+
+import '../helpers/png_fixture.dart';
 
 class _StubbedEpubNotifier extends EpubNotifier {
   _StubbedEpubNotifier(this._seed);
@@ -220,5 +224,89 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ImageViewerScreen), findsNothing);
     expect(_titleHeight(tester), greaterThan(0));
+  });
+
+  testWidgets('(g) portrait: the picture flies from the split view gallery '
+      'into the full-screen layer and back', (tester) async {
+    final png = await makePng(tester, 300, 400);
+    final pngs = [
+      for (var i = 1; i <= 6; i++)
+        BookImage(
+          id: 'image$i',
+          name: 'test_image$i.png',
+          mimeType: 'image/png',
+          data: Uint8List.fromList(png),
+        ),
+    ];
+    tester.view.physicalSize = _portrait;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final seed = EpubState(
+      selectedBook: book,
+      extraction: ExtractionResult.success(images: pngs),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          epubProvider.overrideWith(() => _StubbedEpubNotifier(seed)),
+        ],
+        child: const MaterialApp(home: HomeScreen()),
+      ),
+    );
+    await tester.pump();
+    final grid = tester.widget<ImageGrid>(find.byType(ImageGrid));
+    await precacheThumbnails(tester, tester.element(find.byType(ImageGrid)), [
+      for (final image in pngs)
+        ResizeImage.resizeIfNeeded(
+          grid.cacheImageWidth,
+          null,
+          MemoryImage(image.data),
+        ),
+    ]);
+
+    final flight = find.byKey(const Key('hero-flight'));
+    final area = find.byKey(const Key('viewer-picture-area'));
+
+    /// The flight's drawImageRect destination in global coordinates.
+    Rect? paintedDst() {
+      Rect? dst;
+      expect(
+        flight,
+        paints..everything((method, args) {
+          if (method == #drawImageRect && dst == null) dst = args[2] as Rect;
+          return true;
+        }),
+      );
+      return dst?.shift(tester.getTopLeft(flight));
+    }
+
+    void expectBetween(Rect dst, Rect a, Rect b) {
+      bool within(double v, double x, double y) =>
+          v > (x < y ? x : y) - 0.5 && v < (x < y ? y : x) + 0.5;
+      expect(within(dst.left, a.left, b.left), isTrue);
+      expect(within(dst.top, a.top, b.top), isTrue);
+      expect(within(dst.right, a.right, b.right), isTrue);
+      expect(within(dst.bottom, a.bottom, b.bottom), isTrue);
+      expect(dst.width, greaterThan(a.width));
+      expect(dst.width, lessThan(b.width));
+    }
+
+    final cell = find.bySemanticsLabel('Open image 2');
+    final from = tester.getRect(cell);
+    await tester.tap(cell);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_pane, findsNothing);
+    final fitted = containFitRect(const Size(300, 400), tester.getRect(area));
+    expectBetween(paintedDst()!, from, fitted);
+    await tester.pumpAndSettle();
+    expect(flight, findsNothing);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expectBetween(paintedDst()!, tester.getRect(cell), fitted);
+    await tester.pumpAndSettle();
+    expect(flight, findsNothing);
   });
 }
