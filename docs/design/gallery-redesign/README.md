@@ -44,3 +44,13 @@ Close starts expanded (使用者裁定：「重開恢復展開」). While collap
 ring still follows the picture, so on expanding the current cell is visible
 (使用者裁定：「外框在目前這張且看得到」). On Android a tap on the handle expands,
 and an edge swipe still closes the split view (使用者裁定：「點按鈕展開、滑動仍是返回」).
+
+Amendment (U6d): portrait tablets use the phone viewer, ruled by the user.
+Whenever the screen is taller than wide (使用者裁定：「畫面高大於寬」), tapping a
+cell opens the full-screen phone viewer of `Viewer.dc.html`, with its
+thumbnail strip and Hero flight, and no split view or collapse handle.
+Rotating to portrait while the split view is open switches to the phone viewer
+on the same picture (使用者裁定：「換成手機版，停在同一張」); rotating to landscape
+while the phone viewer is open switches to the split view on the same picture
+(使用者裁定：「換成分割檢視」). Both switches are immediate, without a transition
+of their own (使用者裁定：「直接切換」).
