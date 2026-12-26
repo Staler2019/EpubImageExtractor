@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
@@ -693,6 +695,108 @@ void main() {
       await tester.pumpAndSettle();
       expect(host.changes, isEmpty);
     });
+
+    testWidgets('(l) a trackpad pinch snaps; a trackpad scroll still scrolls', (
+      tester,
+    ) async {
+      final host = await pumpPinch(tester);
+      const at = Offset(195, 400);
+      final pinchPad = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      await pinchPad.panZoomStart(at);
+      await pinchPad.panZoomUpdate(at, scale: 0.78);
+      await pinchPad.panZoomEnd();
+      expect(host.changes, [1]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final before = position(tester).pixels;
+      final scrollPad = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      await scrollPad.panZoomStart(at);
+      await scrollPad.panZoomUpdate(at, pan: const Offset(0, -100));
+      await tester.pump();
+      await scrollPad.panZoomUpdate(at, pan: const Offset(0, -200));
+      await tester.pump();
+      await scrollPad.panZoomEnd();
+      expect(position(tester).pixels, closeTo(before + 200, 1));
+      expect(host.changes, [1]);
+      await tester.pumpAndSettle();
+    });
+
+    Future<void> scrollWheel(WidgetTester tester, double dy) =>
+        tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: const Offset(195, 400),
+            scrollDelta: Offset(0, dy),
+          ),
+        );
+
+    testWidgets(
+      '(m) on macOS ⌘ + wheel steps one level per notch',
+      (tester) async {
+        final host = await pumpPinch(tester);
+        await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump();
+        await scrollWheel(tester, 40);
+        expect(host.changes, [1]);
+        expect(position(tester).pixels, 0);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await scrollWheel(tester, -40);
+        expect(host.changes, [1, 0]);
+        await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
+    testWidgets(
+      '(n) on macOS without ⌘ the wheel scrolls',
+      (tester) async {
+        final host = await pumpPinch(tester);
+        await scrollWheel(tester, 40);
+        await tester.pump();
+        expect(position(tester).pixels, 40);
+        expect(host.changes, isEmpty);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
+    testWidgets(
+      '(n) on Android ⌘ + wheel scrolls',
+      (tester) async {
+        final host = await pumpPinch(tester);
+        await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump();
+        await scrollWheel(tester, 40);
+        await tester.pump();
+        expect(position(tester).pixels, 40);
+        expect(host.changes, isEmpty);
+        await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      '(o) a wheel step during a settle is ignored',
+      (tester) async {
+        final host = await pumpPinch(tester);
+        await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump();
+        await scrollWheel(tester, 40);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        await scrollWheel(tester, 40);
+        expect(host.changes, [1]);
+        await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
   });
 }
 

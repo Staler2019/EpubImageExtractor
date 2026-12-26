@@ -1,8 +1,11 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
 
 import '../models/book_model.dart';
 import '../repositories/epub_repository.dart';
@@ -134,6 +137,14 @@ class _ImageGridState extends State<ImageGrid>
   /// Whether the GridView refuses user scrolling (a pinch is running).
   bool _pinching = false;
 
+  /// macOS: whether ⌘ is held. The GridView then refuses user offset, so
+  /// its Scrollable does not claim a wheel scroll and the grid steps a level
+  /// instead.
+  bool _metaDown = false;
+
+  /// Whether [_onKey] is registered with [HardwareKeyboard] (macOS only).
+  bool _keyHandlerAdded = false;
+
   /// Set when a pinch starts; a cell tap does nothing while set. Cleared only
   /// by the next pointer down that arrives with no pointer down: the
   /// Listener's up callback runs before the tap fires on that same up event.
@@ -151,6 +162,16 @@ class _ImageGridState extends State<ImageGrid>
       AnimationController(vsync: this, duration: _settleDuration),
     );
     widget.probe?._attach(this);
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      HardwareKeyboard.instance.addHandler(_onKey);
+      _keyHandlerAdded = true;
+    }
+  }
+
+  bool _onKey(KeyEvent event) {
+    final down = HardwareKeyboard.instance.isMetaPressed;
+    if (down != _metaDown && mounted) setState(() => _metaDown = down);
+    return false;
   }
 
   @override
@@ -179,6 +200,7 @@ class _ImageGridState extends State<ImageGrid>
   @override
   void dispose() {
     widget.probe?._detach(this);
+    if (_keyHandlerAdded) HardwareKeyboard.instance.removeHandler(_onKey);
     _settle.controller.dispose();
     _pinchMatrix.dispose();
     _scroll.dispose();
@@ -209,7 +231,9 @@ class _ImageGridState extends State<ImageGrid>
         _lastSelected = widget.selectedIndex;
         final grid = GridView.builder(
           controller: _scroll,
-          physics: _pinching ? const NeverScrollableScrollPhysics() : null,
+          physics: _pinching || _metaDown
+              ? const NeverScrollableScrollPhysics()
+              : null,
           padding: EdgeInsets.zero,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: cols,
@@ -238,6 +262,9 @@ class _ImageGridState extends State<ImageGrid>
           onPointerMove: _onPointerMove,
           onPointerUp: (e) => _onPointerEnd(e, cancelled: false),
           onPointerCancel: (e) => _onPointerEnd(e, cancelled: true),
+          onPointerPanZoomUpdate: _onPanZoomUpdate,
+          onPointerPanZoomEnd: _onPanZoomEnd,
+          onPointerSignal: _onPointerSignal,
           child: ClipRect(
             child: ValueListenableBuilder<Matrix4>(
               valueListenable: _pinchMatrix,
@@ -304,6 +331,73 @@ class _ImageGridState extends State<ImageGrid>
     pinch.focal = Offset.lerp(a, b, 0.5)!;
     _pinchMatrix.value = _scaleAbout(pinch.focal, pinch.scale);
   }
+
+  /// A trackpad update with a scale other than 1 pinches the grid; one
+  /// with scale 1 is a two-finger scroll, left to the Scrollable.
+  void _onPanZoomUpdate(PointerPanZoomUpdateEvent event) {
+    if (widget.columnLevels.isEmpty) return;
+    var pinch = _pinch;
+    if (pinch == null) {
+      if (event.scale == 1.0 || _down.isNotEmpty) return;
+      if (_columns == 0 || !_scroll.hasClients) return;
+      final slots = _currentSlots();
+      _pendingSettle = null;
+      _settle.clear();
+      pinch = _pinch = _Pinch(
+        a: event.pointer,
+        b: event.pointer,
+        startDistance: 1,
+        from: slots,
+        focal: event.localPosition,
+        anchor: cellIndexAt(slots, event.localPosition, widget.images.length),
+      );
+      setState(() => _pinching = true);
+    } else if (!pinch.has(event.pointer)) {
+      return;
+    }
+    final bounds = pinchScaleBounds(widget.columnLevels, widget.crossAxisCount);
+    pinch.scale = event.scale.clamp(bounds.min, bounds.max);
+    pinch.focal = event.localPosition;
+    _pinchMatrix.value = _scaleAbout(pinch.focal, pinch.scale);
+  }
+
+  void _onPanZoomEnd(PointerPanZoomEndEvent event) =>
+      _onPointerEnd(event, cancelled: false);
+
+  /// macOS ⌘ + wheel: one level per notch, wheel up → fewer columns.
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    if (!_metaDown || widget.columnLevels.isEmpty) return;
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (e) {
+      final scroll = e as PointerScrollEvent;
+      final dy = scroll.scrollDelta.dy;
+      if (dy == 0 || _pinch != null || _settle.controller.isAnimating) return;
+      if (_columns == 0 || !_scroll.hasClients) return;
+      final levels = widget.columnLevels;
+      final current = levels.indexOf(widget.crossAxisCount);
+      final next = (current + (dy < 0 ? -1 : 1)).clamp(0, levels.length - 1);
+      if (next == current) return;
+      final slots = _currentSlots();
+      _pendingSettle = _Pinch(
+        a: -1,
+        b: -1,
+        startDistance: 1,
+        from: slots,
+        focal: scroll.localPosition,
+        anchor: cellIndexAt(slots, scroll.localPosition, widget.images.length),
+      );
+      setState(() {});
+      widget.onLevelChanged?.call(next);
+    });
+  }
+
+  GridSlots _currentSlots() => GridSlots(
+    columns: _columns,
+    cellSize: _cellSize,
+    spacing: _spacing,
+    scrollOffset: _scroll.position.pixels,
+  );
 
   void _onPointerEnd(PointerEvent event, {required bool cancelled}) {
     _down.remove(event.pointer);
