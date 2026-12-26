@@ -16,6 +16,7 @@ not as standalone pages; read them as the source of drawn values.
 | `TabletViewer.dc.html` | tablet split view: gallery left, picture right, collapse handle |
 | `TabletViewerCollapsed.dc.html` | tablet split view with the gallery collapsed: full-width picture, expand handle at the left edge |
 | `Motion.dc.html` | transitions and their Material 3 motion tokens |
+| `GalleryPinch.html` | gallery pinch levels and snap |
 
 Amendment after approval: the save button label is `Save All` (was
 `Save All Images`) on Main and Tablet.
@@ -82,3 +83,27 @@ between the layer and the split view starts the new layout with the bars shown.
 A tap on a zoomed picture toggles the bars too, as long as the finger does not
 move; a tap that starts inside the system back-gesture inset does not toggle
 (使用者裁定：「放大後也能點」).
+
+Amendment (U7): gallery pinch zoom, ruled by the user
+(使用者裁定：「因為圖片眾多所以gallery部分要加上可以雙指放大縮小（預設3張，3,4,7張規格可以做，平板請等比例調整相對應張數）」,
+「平板 4/5/9、桌機 5/7/12」, and 「ok」 to the six rules on `GalleryPinch.html`).
+(O1) A two-finger pinch on the gallery scales the whole grid with the fingers
+(使用者裁定：「跟著手指連續縮放、放開吸附」), centred on their midpoint and bounded
+by the first and last level; on release the grid snaps to the level whose
+column count is nearest to (current columns ÷ scale): phone 3/4/7, tablet
+class 4/5/9, desktop class 5/7/12, first level default. The row of the cell
+under the fingers keeps the height it had on release and every cell moves to
+its new place over 300 ms Easing.standard (instant with animations off).
+(O2) The level, not the column count, is remembered (使用者裁定：「記第幾檔」;
+「記住，下次開 App 沿用」): it survives an app restart, and a screen-class change
+(rotation) keeps the level and shows that class's count.
+(O3) In the tablet split view the 420 dp left gallery shows the phone set
+3/4/7 at the same level and can be pinched too (使用者裁定：「跟隨上一頁gallery檔位，與要能縮放」,
+「用手機那組 3/4/7」); a pinch there changes the shared level, so after Close the
+full gallery shows the new level. Motion's 「圖庫寬度縮到 420、改 3 欄」 now reads
+"the left gallery shows the phone count of the current level (3 at the first
+level)".
+(O4) One finger still scrolls and taps a cell to open it; once a second finger
+is down the gesture neither opens a cell nor scrolls; on macOS a trackpad pinch
+works the same, and ⌘ + mouse wheel steps one level per notch (wheel up →
+fewer columns).
