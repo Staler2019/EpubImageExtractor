@@ -43,7 +43,7 @@ th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px sol
       <tr><td>最小縮放</td><td>1 倍（fit）</td><td>使用者：「最小就是目前這樣的視窗長寬符合」</td></tr>
       <tr><td>最大縮放</td><td>4 倍</td><td>現行程式 image_grid.dart:L374 maxScale: 4.0</td></tr>
       <tr><td>換張動畫</td><td>300 ms easeInOut</td><td>現行程式 image_grid.dart:L152-L153</td></tr>
-      <tr><td>下拉關閉門檻</td><td>[待定]</td><td>尚無來源，實作前用實機量測決定</td></tr>
+      <tr><td>下拉關閉門檻</td><td>120 dp 或 700 dp/s</td><td>U5 原型實機量測（dy=233 vy=1860 關閉；dy=20、dy=65 彈回），viewer_gesture_logic.dart dismissDistance / flingVelocity</td></tr>
     </tbody>
   </table>
 </div>

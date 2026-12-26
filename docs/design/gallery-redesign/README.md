@@ -23,3 +23,13 @@ Amendment (U5): dragging the thumbnail strip changes the picture live and the
 centre cell is always the current one (user ruling: drag = switch); a
 one-finger start inside the system back-gesture inset is ignored so an Android
 edge back swipe closes the viewer without first changing the picture.
+
+Amendment (U6a): five tablet split-view behaviours the boards did not draw,
+ruled by the user: (1) the system back key also closes the split view, like on
+the phone; (2) tapping another cell while split shows that picture on the
+right, one away slides a page and farther jumps (same rule as the phone strip);
+(3) the "N images found" line above the gallery collapses upward with the title
+row; (4) once the title row is gone the gallery top keeps the status-bar
+height; (5) back during the open animation reverses from the current progress,
+and taps on cells during the close animation are ignored. The drag-down close
+threshold is now `120 dp or 700 dp/s` (U5 device measurement).
