@@ -4,13 +4,13 @@ import 'package:epud_image_extractor/models/book_model.dart';
 class ExtractionResult {
   /// The status of the extraction operation
   final ExtractionStatus status;
-  
+
   /// A message describing the result or error
   final String message;
-  
+
   /// The list of extracted images (if successful)
   final List<BookImage>? images;
-  
+
   /// The path where images were saved (if applicable)
   final String? outputPath;
 
@@ -37,13 +37,8 @@ class ExtractionResult {
   }
 
   /// Creates a failure result
-  factory ExtractionResult.failure({
-    required String message,
-  }) {
-    return ExtractionResult(
-      status: ExtractionStatus.failure,
-      message: message,
-    );
+  factory ExtractionResult.failure({required String message}) {
+    return ExtractionResult(status: ExtractionStatus.failure, message: message);
   }
 
   /// Creates an in-progress result
@@ -58,10 +53,10 @@ class ExtractionResult {
 
   /// Whether the extraction was successful
   bool get isSuccess => status == ExtractionStatus.success;
-  
+
   /// Whether the extraction failed
   bool get isFailure => status == ExtractionStatus.failure;
-  
+
   /// Whether the extraction is in progress
   bool get isInProgress => status == ExtractionStatus.inProgress;
 }
@@ -70,10 +65,10 @@ class ExtractionResult {
 enum ExtractionStatus {
   /// The extraction is in progress
   inProgress,
-  
+
   /// The extraction completed successfully
   success,
-  
+
   /// The extraction failed
   failure,
 }

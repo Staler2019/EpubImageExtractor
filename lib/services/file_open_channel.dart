@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-const _channel = MethodChannel('com.staler2019.epud_image_extractor/file_opener');
+const _channel = MethodChannel(
+  'com.staler2019.epud_image_extractor/file_opener',
+);
 
 String? _pendingPath;
 final _controller = StreamController<String>.broadcast();

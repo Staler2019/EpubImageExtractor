@@ -105,7 +105,6 @@ final _sampleImage = BookImage(
   data: Uint8List.fromList([1, 2, 3]),
 );
 
-
 /// Fake [FilePicker] platform so `selectEpub` can be driven from tests.
 /// Returns [result] from `pickFiles`; null simulates the user cancelling.
 class _FakeFilePicker extends FilePicker {
@@ -233,7 +232,9 @@ void main() {
 
   group('EpubNotifier.openFromPath', () {
     test('populates selectedBook and filePath on success', () async {
-      await container.read(epubProvider.notifier).openFromPath('/some/path.epub');
+      await container
+          .read(epubProvider.notifier)
+          .openFromPath('/some/path.epub');
 
       final state = container.read(epubProvider);
       expect(state.selectedBook?.title, 'Test Book');
@@ -281,7 +282,9 @@ void main() {
     test('extracts images automatically after a successful parse', () async {
       // Files arriving via the OS "Open With" handler should be ready to view
       // without a second tap on Extract Images.
-      await container.read(epubProvider.notifier).openFromPath('/some/path.epub');
+      await container
+          .read(epubProvider.notifier)
+          .openFromPath('/some/path.epub');
 
       final state = container.read(epubProvider);
       expect(state.extraction?.isSuccess, isTrue);
@@ -306,8 +309,7 @@ void main() {
       await tempFile.writeAsBytes([1, 2, 3]);
 
       // Redirect getTemporaryDirectory() to the real system temp dir.
-      PathProviderPlatform.instance =
-          _MockTempPathProvider(tempDir.path);
+      PathProviderPlatform.instance = _MockTempPathProvider(tempDir.path);
 
       final seeded = ProviderContainer(
         overrides: [
@@ -321,8 +323,11 @@ void main() {
 
       await seeded.read(epubProvider.notifier).openFromPath('/new.epub');
 
-      expect(await tempFile.exists(), false,
-          reason: '_deleteCachedIfTemporary should remove temp-dir files');
+      expect(
+        await tempFile.exists(),
+        false,
+        reason: '_deleteCachedIfTemporary should remove temp-dir files',
+      );
     });
 
     test('does not delete a file outside the temp directory', () async {
@@ -522,17 +527,20 @@ void main() {
       expect(state.extraction?.outputPath, isNotNull);
     });
 
-    test('sets failure state and clears isSaving when repository throws', () async {
-      testRepository.failSave = true;
-      final c = seededWithImages();
-      addTearDown(c.dispose);
+    test(
+      'sets failure state and clears isSaving when repository throws',
+      () async {
+        testRepository.failSave = true;
+        final c = seededWithImages();
+        addTearDown(c.dispose);
 
-      await c.read(epubProvider.notifier).saveImages(directoryPath: '/out');
+        await c.read(epubProvider.notifier).saveImages(directoryPath: '/out');
 
-      final state = c.read(epubProvider);
-      expect(state.isSaving, false);
-      expect(state.extraction?.isFailure, true);
-    });
+        final state = c.read(epubProvider);
+        expect(state.isSaving, false);
+        expect(state.extraction?.isFailure, true);
+      },
+    );
 
     test('returns early when extraction has no images', () async {
       final c = ProviderContainer(
@@ -556,7 +564,9 @@ void main() {
     });
 
     test('returns early when no book is selected', () async {
-      await container.read(epubProvider.notifier).saveImages(directoryPath: '/out');
+      await container
+          .read(epubProvider.notifier)
+          .saveImages(directoryPath: '/out');
       expect(container.read(epubProvider).isSaving, false);
     });
   });

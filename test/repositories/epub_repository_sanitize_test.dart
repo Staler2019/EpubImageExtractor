@@ -6,7 +6,10 @@ void main() {
     // This should match the implementation in EpubRepository.saveImages
     String sanitizeTitle(String title) {
       return title
-          .replaceAll(RegExp(r'[\\/:*?"<>|]+'), '_') // Replace only invalid file system characters
+          .replaceAll(
+            RegExp(r'[\\/:*?"<>|]+'),
+            '_',
+          ) // Replace only invalid file system characters
           .trim();
     }
 

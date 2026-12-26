@@ -44,44 +44,48 @@ void main() {
     expect(container.read(extractedImagesProvider), hasLength(3));
   });
 
-  test('opening an EPUB without metadata falls back to the file name',
-      () async {
-    final path = writeEpubFixture(
-      buildEpubBytes(
-        title: null,
-        creators: const [],
-        images: {
-          'images/p1.webp': (mediaType: 'image/webp', bytes: tinyWebpBytes),
-        },
-      ),
-      addTearDown: addTearDown,
-      fileName: '無標題漫畫.epub',
-    );
+  test(
+    'opening an EPUB without metadata falls back to the file name',
+    () async {
+      final path = writeEpubFixture(
+        buildEpubBytes(
+          title: null,
+          creators: const [],
+          images: {
+            'images/p1.webp': (mediaType: 'image/webp', bytes: tinyWebpBytes),
+          },
+        ),
+        addTearDown: addTearDown,
+        fileName: '無標題漫畫.epub',
+      );
 
-    await container.read(epubProvider.notifier).openFromPath(path);
+      await container.read(epubProvider.notifier).openFromPath(path);
 
-    final state = container.read(epubProvider);
-    expect(state.selectedBook?.title, '無標題漫畫');
-    expect(state.selectedBook?.author, isNull);
-    expect(state.extraction?.images, hasLength(1));
-  });
+      final state = container.read(epubProvider);
+      expect(state.selectedBook?.title, '無標題漫畫');
+      expect(state.selectedBook?.author, isNull);
+      expect(state.extraction?.images, hasLength(1));
+    },
+  );
 
-  test('opening an unsupported EPUB version surfaces a visible failure',
-      () async {
-    // epub_parser throws for any package version other than 2.0 / 3.0.
-    final path = writeEpubFixture(
-      buildEpubBytes(version: '3.1'),
-      addTearDown: addTearDown,
-      fileName: 'future.epub',
-    );
+  test(
+    'opening an unsupported EPUB version surfaces a visible failure',
+    () async {
+      // epub_parser throws for any package version other than 2.0 / 3.0.
+      final path = writeEpubFixture(
+        buildEpubBytes(version: '3.1'),
+        addTearDown: addTearDown,
+        fileName: 'future.epub',
+      );
 
-    await container.read(epubProvider.notifier).openFromPath(path);
+      await container.read(epubProvider.notifier).openFromPath(path);
 
-    final state = container.read(epubProvider);
-    expect(state.selectedBook, isNull);
-    expect(state.extraction?.isFailure, isTrue);
-    expect(state.extraction?.message, contains('future.epub'));
-  });
+      final state = container.read(epubProvider);
+      expect(state.selectedBook, isNull);
+      expect(state.extraction?.isFailure, isTrue);
+      expect(state.extraction?.message, contains('future.epub'));
+    },
+  );
 
   test('opening an EPUB with a webp cover succeeds', () async {
     // Reproduces the "Open With" crash: the OPF declares a webp cover, which
