@@ -6,10 +6,10 @@ import '../models/extraction_result.dart';
 class ExtractionStatusWidget extends StatelessWidget {
   /// The current extraction state
   final ExtractionResult? extractionState;
-  
+
   /// Whether extraction is currently in progress
   final bool isExtracting;
-  
+
   /// Whether saving is currently in progress
   final bool isSaving;
 
@@ -32,7 +32,7 @@ class ExtractionStatusWidget extends StatelessWidget {
         showProgress: true,
       );
     }
-    
+
     if (isSaving) {
       return _buildStatusCard(
         'Saving images...',
@@ -41,7 +41,7 @@ class ExtractionStatusWidget extends StatelessWidget {
         showProgress: true,
       );
     }
-    
+
     // Show status based on extraction state
     if (extractionState != null) {
       if (extractionState!.isSuccess) {
@@ -66,11 +66,16 @@ class ExtractionStatusWidget extends StatelessWidget {
         );
       }
     }
-    
+
     return const SizedBox.shrink();
   }
-  
-  Widget _buildStatusCard(String message, IconData icon, Color color, {bool showProgress = false}) {
+
+  Widget _buildStatusCard(
+    String message,
+    IconData icon,
+    Color color, {
+    bool showProgress = false,
+  }) {
     return Card(
       color: color.withValues(alpha: 0.1),
       child: Padding(
@@ -80,18 +85,13 @@ class ExtractionStatusWidget extends StatelessWidget {
             Icon(icon, color: color),
             const SizedBox(width: 16),
             Expanded(
-              child: Text(
-                message,
-                style: TextStyle(color: color),
-              ),
+              child: Text(message, style: TextStyle(color: color)),
             ),
             if (showProgress)
               const SizedBox(
                 width: 24,
                 height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                ),
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
           ],
         ),

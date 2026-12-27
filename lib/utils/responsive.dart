@@ -15,13 +15,14 @@ enum DeviceFormFactor {
 
 /// Utility class for responsive layout values
 abstract final class Responsive {
-  static const double _phoneMaxWidth = 600;
+  /// Screens narrower than this are phone-sized.
+  static const double phoneMaxWidth = 600;
   static const double _tabletMaxWidth = 1200;
 
   /// Returns the [DeviceFormFactor] for the current screen width
   static DeviceFormFactor of(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
-    if (width < _phoneMaxWidth) return DeviceFormFactor.phone;
+    if (width < phoneMaxWidth) return DeviceFormFactor.phone;
     if (width < _tabletMaxWidth) return DeviceFormFactor.tablet;
     return DeviceFormFactor.desktop;
   }
@@ -38,7 +39,7 @@ abstract final class Responsive {
   static int gridColumns(BuildContext context) {
     switch (of(context)) {
       case DeviceFormFactor.phone:
-        return 2;
+        return 3;
       case DeviceFormFactor.tablet:
         return 4;
       case DeviceFormFactor.desktop:

@@ -18,22 +18,26 @@ void main() {
       capturedScanPaths.clear();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
-        const MethodChannel('com.staler2019.epud_image_extractor/media_scanner'),
-        (call) async {
-          if (call.method == 'scanFiles') {
-            capturedScanPaths.add(call.arguments['paths'] as List<dynamic>);
-          }
-          return null;
-        },
-      );
+            const MethodChannel(
+              'com.staler2019.epud_image_extractor/media_scanner',
+            ),
+            (call) async {
+              if (call.method == 'scanFiles') {
+                capturedScanPaths.add(call.arguments['paths'] as List<dynamic>);
+              }
+              return null;
+            },
+          );
     });
 
     tearDown(() async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
-        const MethodChannel('com.staler2019.epud_image_extractor/media_scanner'),
-        null,
-      );
+            const MethodChannel(
+              'com.staler2019.epud_image_extractor/media_scanner',
+            ),
+            null,
+          );
       await tempDir.delete(recursive: true);
     });
 
@@ -69,22 +73,26 @@ void main() {
       capturedScanPaths.clear();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
-        const MethodChannel('com.staler2019.epud_image_extractor/media_scanner'),
-        (call) async {
-          if (call.method == 'scanFiles') {
-            capturedScanPaths.add(call.arguments['paths'] as List<dynamic>);
-          }
-          return null;
-        },
-      );
+            const MethodChannel(
+              'com.staler2019.epud_image_extractor/media_scanner',
+            ),
+            (call) async {
+              if (call.method == 'scanFiles') {
+                capturedScanPaths.add(call.arguments['paths'] as List<dynamic>);
+              }
+              return null;
+            },
+          );
     });
 
     tearDown(() async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
-        const MethodChannel('com.staler2019.epud_image_extractor/media_scanner'),
-        null,
-      );
+            const MethodChannel(
+              'com.staler2019.epud_image_extractor/media_scanner',
+            ),
+            null,
+          );
       await tempDir.delete(recursive: true);
     });
 

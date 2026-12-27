@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-const _mediaScannerChannel = MethodChannel('com.staler2019.epud_image_extractor/media_scanner');
+const _mediaScannerChannel = MethodChannel(
+  'com.staler2019.epud_image_extractor/media_scanner',
+);
 
 /// Writes [data] to [filePath] and notifies the Android MediaStore so the file
 /// is immediately visible to other apps. On non-Android platforms only the
@@ -11,7 +13,9 @@ Future<void> saveImageFile(String filePath, Uint8List data) async {
   await File(filePath).writeAsBytes(data);
   if (Platform.isAndroid) {
     try {
-      await _mediaScannerChannel.invokeMethod('scanFiles', {'paths': [filePath]});
+      await _mediaScannerChannel.invokeMethod('scanFiles', {
+        'paths': [filePath],
+      });
     } catch (_) {
       // Non-critical; ignore scan errors
     }
@@ -28,7 +32,9 @@ Future<void> saveImageFiles(Map<String, Uint8List> filePathToData) async {
   }
   if (Platform.isAndroid && savedPaths.isNotEmpty) {
     try {
-      await _mediaScannerChannel.invokeMethod('scanFiles', {'paths': savedPaths});
+      await _mediaScannerChannel.invokeMethod('scanFiles', {
+        'paths': savedPaths,
+      });
     } catch (_) {
       // Non-critical; ignore scan errors
     }

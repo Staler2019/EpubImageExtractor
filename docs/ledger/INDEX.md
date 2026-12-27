@@ -4,3 +4,4 @@ One line per round, newest last. See [../decision-records.md](../decision-record
 - 2026-12-25 — [fix/epub3-without-nav](2026-12-25-fix-epub3-without-nav.md) — 缺少 nav 文件的 EPUB 3 無法開啟；只用公開 API，於記憶體補空 nav 後重試（PR #9）
 - 2026-12-25 — [docs/decision-records](2026-12-25-docs-decision-records.md) — 新增 docs/records、docs/ledger、docs/rules 與 scripts/check-rule-pins.py；INDEX.md 以 union 合併（PR #10）
 - 2026-12-26 — [feat/android-self-update](2026-12-26-feat-android-self-update.md) — Android 開 App 檢查 GitHub release、詢問後背景下載並自行安裝，裝好發通知；release 改用固定 key 簽章（PR #12）
+- 2026-12-28 — [feat/gallery-redesign](2026-12-28-feat-gallery-redesign.md) — 圖庫改方格與下方操作列；全螢幕看圖與縮圖列；平板分割檢視（收合、直向改手機版、點照片收起上下列、縮圖飛行）；圖庫雙指縮放 3/4/7、4/5/9、5/7/12 並記住檔位，以左上角為中心

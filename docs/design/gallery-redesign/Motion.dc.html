@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>轉場動畫規格</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#36618e}a:hover{color:#194975}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid #c3c7cf}
+</style>
+</helmet>
+<div style="width: 900px; box-sizing: border-box; padding: 40px; background: #f8f9ff; color: #191c20; font-family: Roboto, 'Noto Sans TC', system-ui, sans-serif; display: flex; flex-direction: column; gap: 24px">
+  <h1 style="margin: 0; font-size: 22px; font-weight: 400">轉場動畫</h1>
+  <table style="border-collapse: collapse; font-size: 14px; line-height: 20px; width: 100%">
+    <thead>
+      <tr style="color: #43474e; font-weight: 500">
+        <th style="width: 150px">轉場</th>
+        <th>動畫</th>
+        <th style="width: 90px">時間</th>
+        <th style="width: 150px">曲線</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td colspan="4" style="font-weight: 500; color: #36618e">手機</td></tr>
+      <tr><td>點格子 → 檢視</td><td>被點的縮圖從格子位置放大成全螢幕大圖（Hero），黑底同時淡入，上下列淡入</td><td>400 ms</td><td>emphasizedDecelerate</td></tr>
+      <tr><td>Close／返回鍵</td><td>大圖縮回圖庫中目前這張的格子（圖庫先捲到看得到它），黑底淡出</td><td>200 ms</td><td>emphasizedAccelerate</td></tr>
+      <tr><td>往下拖</td><td>拖曳中：圖片跟手指走並縮小，背景透明度隨距離降低、上下列淡出。放開關閉：接「Close」的縮回動畫；放開不關：彈回原位</td><td>跟手；彈回 300 ms</td><td>彈回 standard</td></tr>
+      <tr><td>左右滑換張</td><td>整頁跟手指水平移動，放開後吸附到上一張／下一張</td><td>跟手</td><td>PageView 預設</td></tr>
+      <tr><td>按 上一張／下一張</td><td>整頁水平滑動到相鄰那張</td><td>300 ms</td><td>easeInOut（沿用）</td></tr>
+      <tr><td>拖動縮圖列</td><td>拖動時大圖即時切換；放開後縮圖列對齊目前那格</td><td>200 ms</td><td>standard</td></tr>
+      <tr><td>點縮圖列</td><td>相鄰那張：整頁水平滑動；隔超過一張：直接跳到那張。縮圖列同時捲到讓目前這張置中，外框移到新那格</td><td>300 ms</td><td>easeInOut</td></tr>
+      <tr><td colspan="4" style="font-weight: 500; color: #36618e">平板</td></tr>
+      <tr><td>點格子 → 分割檢視</td><td>側欄向左滑出；圖庫寬度縮到 420、改 3 欄；右側黑底區塊從右滑入；被點的縮圖放大進右側（Hero）；標題列與圖庫上方的張數列向上收起，圖庫頂端留出狀態列高度</td><td>400 ms</td><td>emphasizedDecelerate</td></tr>
+      <tr><td>Close／往下拖放開</td><td>反向：大圖縮回左側目前那格，右側區塊向右滑出，圖庫展開回原寬，側欄與標題列滑回</td><td>200 ms</td><td>emphasizedAccelerate</td></tr>
+      <tr><td>收合圖庫</td><td>圖庫向左滑出，右側大圖區塊同步變寬；收合鈕跟著移到左緣，箭頭轉 180°</td><td>300 ms</td><td>standard</td></tr>
+      <tr><td>展開圖庫</td><td>收合的反向</td><td>300 ms</td><td>standard</td></tr>
+      <tr><td>換張時</td><td>左側圖庫的外框移到新那格，必要時捲到看得到它</td><td>300 ms</td><td>easeInOut</td></tr>
+      <tr><td>系統返回鍵</td><td>同 Close 的反向動畫</td><td>200 ms</td><td>emphasizedAccelerate</td></tr>
+      <tr><td>分割時點左側別格</td><td>右側換成那張：相鄰那張整頁水平滑動，隔超過一張直接跳</td><td>300 ms</td><td>easeInOut</td></tr>
+      <tr><td>打開中按返回／關閉中點格子</td><td>打開中按返回，從當下進度倒回；關閉中點格子不反應</td><td>—</td><td>—</td></tr>
+      <tr><td colspan="4" style="font-weight: 500; color: #36618e">共通</td></tr>
+      <tr><td>系統關閉動畫</td><td>Android「移除動畫」開啟時，以上全部直接切換，不播放動畫</td><td>0</td><td>—</td></tr>
+    </tbody>
+  </table>
+  <p style="margin: 0; font-size: 12px; color: #43474e; line-height: 18px">時間與曲線取自 Flutter Material 3 motion tokens（Durations.short4 200 ms、medium2 300 ms、medium4 400 ms；Easing.emphasizedDecelerate、emphasizedAccelerate、standard）。300 ms easeInOut 沿用現行 image_grid.dart 的換張動畫。</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":900,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
