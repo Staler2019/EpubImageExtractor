@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>圖庫縮放過渡動畫設計稿</title>
+<meta name="claude:search" content="Playable design draft comparing three transition animations for a photo gallery grid zoom (fewer columns and more columns), anchored at the top-left corner: cells slide to new places, old and new layouts cross-fade, or cells slide with a stagger. Also called grid density change animation or pinch zoom snap.">
+<style>
+/* glue: this whole style block is page shell and illustration, not drawn values */
+:root{color-scheme:light dark;--bg:light-dark(#f8f9ff,#111418);--ink:light-dark(#191c20,#e1e2e8);--mute:light-dark(#43474e,#c3c7cf);--line:light-dark(#c3c7cf,#43474e);--acc:light-dark(#36618e,#a0cafd)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Roboto,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:34px;line-height:1.1;margin:0 0 8px}h2{font-size:22px;margin:36px 0 8px}
+p{max-width:72ch;margin:0 0 12px}.sm{font-size:14px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+figure{margin:0;width:234px}figcaption{font-size:14px;margin-top:8px}figcaption b{display:block;font-size:15px}
+.fr{position:relative;width:234px;height:336px;overflow:hidden;background:#f8f9ff;box-shadow:0 0 0 1px var(--line)}
+.layer{position:absolute;left:0;top:0;width:234px;height:336px;transform-origin:0 0}
+.c{position:absolute}
+.ring{box-shadow:inset 0 0 0 3px #36618e}
+.dot{position:absolute;width:22px;height:22px;border-radius:50%;background:#36618e55;box-shadow:0 0 0 2px #36618e;display:none}
+button{font:inherit;font-size:14px;padding:6px 14px;border-radius:18px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+button.main{background:#36618e;color:#fff;border-color:#36618e}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 4px}
+table{border-collapse:collapse;max-width:100%}th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line);font-size:15px}
+.new{color:var(--acc);font-weight:700}
+</style>
+</head>
+<body><main>
+<h1>圖庫縮放過渡動畫</h1>
+<p>依你的裁定：以圖庫左上角為中心縮放（捏合時左上角那格不動），放大、縮小各挑一種過渡。每格示範先「捏合跟手」再「放開過渡」。</p>
+<div class="ctl"><button class="main" id="play">播放全部</button><button id="slow">慢速 ×4：關</button></div>
+<p class="sm">手機直拿，圖庫寬 390 dp（本稿縮成 0.6 倍）。藍框是畫面左上角那張，只為標示。</p>
+
+<h2>縮小（3 欄 → 4 欄，兩指捏合）</h2>
+<div class="row" id="out"></div>
+<h2>放大（4 欄 → 3 欄，兩指張開）</h2>
+<div class="row" id="in"></div>
+
+<h2>規則</h2>
+<table><tr><th>項目</th><th>規則</th><th>來源</th></tr>
+<tr><td>縮放中心</td><td>以圖庫可見區的左上角為中心；捏合中左上角那格不動，其他格子朝它收放（取代原本的「以兩指中點為中心」）</td><td>你的裁定「以圖庫左上角為中心縮放」</td></tr>
+<tr><td>放開後</td><td class="new">兩種讀法待你選：<br>①「那一列放最上面」：放開時左上角那張所在的列，重排後放在最上面；左上角換成那一列的第一張。例：第 10 張在左上角，3 欄換 4 欄，最上面一列變成第 9–12 張，第 10 張在第 2 欄。<br>②「那一張留在左上角」：捲到讓放開時左上角那張仍在左上角；4 欄時它前面會露出第 9 張那一列的空隙無法對齊，所以要讓列從那張開始重排，排列會跟沒捲動時不同。<br>本稿只畫沒捲動（第 1 張在左上角）的情況，兩種讀法結果相同。</td><td class="new">你的選項說明「放開後畫面最上面那一列的第一張仍在左上角」；取代原本的「重排後手指下那張所在的列留在手指高度」</td></tr>
+<tr><td>過渡</td><td>放大、縮小各挑 A、B、C 其中一種</td><td>你的裁定「放大、縮小各一種」「畫 2–3 種動畫讓我挑」</td></tr>
+<tr><td>A 格子滑到新位置</td><td class="new">每格從放開時畫出的位置與大小，一起滑到新排版的位置，300 ms standard</td><td class="new">原本已裁定的 300 ms standard，換成以左上角為中心</td></tr>
+<tr><td>B 新舊交叉淡入淡出</td><td class="new">舊排版繼續以左上角縮放到新格子大小並淡出，新排版從放開時畫出的格子大小縮放到原大並淡入，同時 300 ms standard</td><td class="new">新值待裁定</td></tr>
+<tr><td>C 依序滑入</td><td class="new">同 A，但每格依照順序晚 15 ms 出發，每格各 250 ms standard；60 張時最後一格約 1.1 秒後到位</td><td class="new">新值待裁定</td></tr>
+<tr><td>其他</td><td>吸附規則、檔位、⌘ 滾輪、觸控板、移除動畫時直接切換都不變</td><td>GalleryPinch 設計稿</td></tr>
+</table>
+<p class="sm">格子填色、手指圓點、捏合跟手的速度、圖庫高度（560 dp）、格數（45 張）、捏合前後的停頓、重播間隔、慢速 ×4 按鈕只是示意，不是要做的值。放大示範的 1.3 倍也只是示範：4 ÷ 1.3 ≈ 3.1，最接近 3 欄。</p>
+</main>
+<script>
+const W = 390, H = 560, SP = 2, K = 0.6, N = 45;
+const tones = ['#c9d6e8','#d9cfc4','#b8c4b0','#e3d8e6','#c4cdd4','#ddd3bd','#b9c9d9','#d2c6cf'];
+let slow = 1;
+// Material 3 Easing.standard = cubic-bezier(0.2, 0, 0, 1)
+function bez(x1, y1, x2, y2) {
+  return t => {
+    let lo = 0, hi = 1, u = t;
+    for (let i = 0; i < 30; i++) {
+      u = (lo + hi) / 2;
+      const x = 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u;
+      if (x < t) lo = u; else hi = u;
+    }
+    return 3 * (1 - u) * (1 - u) * u * y1 + 3 * (1 - u) * u * u * y2 + u * u * u;
+  };
+}
+const standard = bez(0.2, 0, 0, 1);
+const cellOf = cols => (W - SP * (cols - 1)) / cols;
+function slot(i, cols) {
+  const c = cellOf(cols);
+  return { x: (i % cols) * (c + SP), y: Math.floor(i / cols) * (c + SP), s: c };
+}
+function lerp(a, b, t) { return a + (b - a) * t; }
+function makeLayer(fr) {
+  const l = document.createElement('div'); l.className = 'layer'; fr.appendChild(l);
+  const cells = [];
+  for (let i = 0; i < N; i++) {
+    const d = document.createElement('div'); d.className = 'c' + (i === 0 ? ' ring' : '');
+    d.style.background = tones[(i * 5) % 8]; l.appendChild(d); cells.push(d);
+  }
+  return { l, cells };
+}
+function place(d, r) {
+  d.style.left = (r.x * K) + 'px'; d.style.top = (r.y * K) + 'px';
+  d.style.width = (r.s * K) + 'px'; d.style.height = (r.s * K) + 'px';
+}
+function demo(host, kind, from, to, s) {
+  const fig = document.createElement('figure');
+  const fr = document.createElement('div'); fr.className = 'fr';
+  const A = makeLayer(fr), B = makeLayer(fr);
+  const d1 = document.createElement('span'); d1.className = 'dot';
+  const d2 = document.createElement('span'); d2.className = 'dot';
+  fr.append(d1, d2);
+  const names = { A: 'A 格子滑到新位置', B: 'B 新舊交叉淡入淡出', C: 'C 依序滑入' };
+  const cap = document.createElement('figcaption');
+  cap.innerHTML = '<b>' + names[kind] + '</b>' + (s < 1 ? '捏合到 ' : '張開到 ') + s + ' 倍放開，吸附到 ' + to + ' 欄';
+  fig.append(fr, cap); host.appendChild(fig);
+  const pinchMs = 700, holdMs = 250;
+  const dur = kind === 'C' ? 250 : 300, stagger = kind === 'C' ? 15 : 0;
+  const total = pinchMs + holdMs + dur + stagger * (N - 1) + 600;
+  function frame(ms) {
+    const t = ms / slow;
+    B.l.style.display = kind === 'B' ? '' : 'none';
+    // fingers around a point in the middle; only an illustration of the gesture
+    const fx = 195, fy = 230, sep0 = 120;
+    if (t < pinchMs + holdMs) {
+      const p = Math.min(1, t / pinchMs);
+      const sc = lerp(1, s, standard(p));
+      const sep = sep0 * sc;
+      [d1, d2].forEach((d, k) => {
+        d.style.display = 'block';
+        d.style.left = ((fx + (k ? 1 : -1) * sep / 2) * K - 11) + 'px';
+        d.style.top = ((fy + (k ? 1 : -1) * sep / 3) * K - 11) + 'px';
+      });
+      A.l.style.opacity = 1; A.l.style.transform = 'scale(' + sc + ')';
+      B.l.style.opacity = 0;
+      for (let i = 0; i < N; i++) place(A.cells[i], slot(i, from));
+      return;
+    }
+    d1.style.display = d2.style.display = 'none';
+    const r = t - pinchMs - holdMs;
+    const oc = cellOf(from), nc = cellOf(to);
+    if (kind === 'B') {
+      const q = standard(Math.min(1, r / dur));
+      const endOld = nc / oc, startNew = s * oc / nc;
+      A.l.style.transform = 'scale(' + lerp(s, endOld, q) + ')'; A.l.style.opacity = 1 - q;
+      for (let i = 0; i < N; i++) place(A.cells[i], slot(i, from));
+      B.l.style.transform = 'scale(' + lerp(startNew, 1, q) + ')'; B.l.style.opacity = q;
+      for (let i = 0; i < N; i++) place(B.cells[i], slot(i, to));
+      return;
+    }
+    A.l.style.transform = 'none'; A.l.style.opacity = 1;
+    for (let i = 0; i < N; i++) {
+      const q = standard(Math.max(0, Math.min(1, (r - stagger * i) / dur)));
+      const o = slot(i, from), n = slot(i, to);
+      place(A.cells[i], { x: lerp(o.x * s, n.x, q), y: lerp(o.y * s, n.y, q), s: lerp(o.s * s, n.s, q) });
+    }
+  }
+  frame(0);
+  return { run() {
+    const t0 = performance.now();
+    const step = now => { const e = now - t0; frame(e); if (e < total * slow) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  } };
+}
+const demos = [];
+for (const k of ['A', 'B', 'C']) demos.push(demo(document.getElementById('out'), k, 3, 4, 0.78));
+for (const k of ['A', 'B', 'C']) demos.push(demo(document.getElementById('in'), k, 4, 3, 1.3));
+document.getElementById('play').onclick = () => demos.forEach(d => d.run());
+document.getElementById('slow').onclick = e => { slow = slow === 1 ? 4 : 1; e.target.textContent = '慢速 ×4：' + (slow === 1 ? '關' : '開'); };
+document.querySelectorAll('figure').forEach((f, i) => f.querySelector('.fr').addEventListener('click', () => demos[i].run()));
+</script>
+</body>
+</html>

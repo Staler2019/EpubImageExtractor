@@ -17,6 +17,7 @@ not as standalone pages; read them as the source of drawn values.
 | `TabletViewerCollapsed.dc.html` | tablet split view with the gallery collapsed: full-width picture, expand handle at the left edge |
 | `Motion.dc.html` | transitions and their Material 3 motion tokens |
 | `GalleryPinch.html` | gallery pinch levels and snap |
+| `GalleryZoomAnim.html` | gallery zoom transition: centred on the top-left corner, row flush with the top |
 
 Amendment after approval: the save button label is `Save All` (was
 `Save All Images`) on Main and Tablet.
@@ -107,3 +108,19 @@ level)".
 is down the gesture neither opens a cell nor scrolls; on macOS a trackpad pinch
 works the same, and ⌘ + mouse wheel steps one level per notch (wheel up →
 fewer columns).
+
+Amendment (U7 r6): the gallery zoom centre and settle, ruled by the user after
+the phone test (使用者裁定：「我希望要對齊左上」, 「以圖庫左上角為中心縮放」,
+「① 那一列放最上面」, 「整列貼齊頂端」, 「也改左上角」, and for both zoom-out and
+zoom-in 「a,但reduce animation時用b」 then 「原本有設計那就不用b」).
+The two-finger pinch, the Mac trackpad pinch and the ⌘ + mouse wheel are
+centred on the gallery's top-left corner (the top-left cell stays put, the
+others move toward it), wherever the fingers or the pointer are. On release
+the row of the cell at the gallery's top-left goes to the top, its top edge
+flush with the gallery's top even when that row was partly scrolled off, and
+every cell moves from where it was drawn on release to its new place over
+300 ms Easing.standard, for fewer and for more columns alike (A on
+`GalleryZoomAnim.html`: 每格從放開時畫出的位置與大小，一起滑到新排版的位置，300 ms
+standard). With animations off the switch stays instant. This replaces
+「以兩指中點為中心」 and 「重排後手指下那張所在的列留在手指高度」 of
+`GalleryPinch.html`.
