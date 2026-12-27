@@ -78,39 +78,26 @@ void main() {
       );
     });
 
-    test('(e) anchoredScrollOffset keeps the anchor row top', () {
-      const from = GridSlots(columns: 3, cellSize: 100, scrollOffset: 400);
-      const focal = Offset(150, 300);
-      final target = pinchedRect(from.cellRect(13), focal, 0.78).top;
-      final rowTopNew = (13 ~/ 4) * (74 + 2);
-      final offset = anchoredScrollOffset(
-        from: from,
-        columns: 4,
-        cellSize: 74,
-        anchor: 13,
-        focal: focal,
-        scale: 0.78,
-        itemCount: 60,
-        viewportHeight: 700,
-      );
-      expect(offset, closeTo(rowTopNew - target, 1e-9));
-      expect(offset, greaterThan(0));
-    });
-
-    test('(e) anchoredScrollOffset is clamped to 0', () {
-      const from = GridSlots(columns: 3, cellSize: 100, scrollOffset: 0);
-      const focal = Offset(150, 300);
-      final target = pinchedRect(from.cellRect(1), focal, 0.78).top;
-      // Unclamped this would be negative: the anchor's new row top is 0.
-      expect(0 - target, lessThan(0));
+    test('(e) anchoredScrollOffset puts the anchor row top at the top', () {
+      // 4 columns of 74 with a gap of 2: pitch 76; cell 13 is in row 3.
       expect(
         anchoredScrollOffset(
-          from: from,
+          columns: 4,
+          cellSize: 74,
+          anchor: 13,
+          itemCount: 60,
+          viewportHeight: 700,
+        ),
+        closeTo(3 * 76, 1e-9),
+      );
+    });
+
+    test('(e) anchoredScrollOffset of a first-row anchor is 0', () {
+      expect(
+        anchoredScrollOffset(
           columns: 4,
           cellSize: 74,
           anchor: 1,
-          focal: focal,
-          scale: 0.78,
           itemCount: 60,
           viewportHeight: 700,
         ),
@@ -119,23 +106,19 @@ void main() {
     });
 
     test('(e) anchoredScrollOffset is clamped to the content end', () {
-      const from = GridSlots(columns: 3, cellSize: 100, scrollOffset: 1500);
-      const focal = Offset(0, 700);
-      final target = pinchedRect(from.cellRect(59), focal, 0.78).top;
       // 60 items at 4 columns: 15 rows of 74 with 14 gaps of 2 = 1138.
-      // Unclamped the offset would pass the content end, 1138 - 700.
-      expect(14 * 76 - target, greaterThan(1138 - 700));
-      final offset = anchoredScrollOffset(
-        from: from,
-        columns: 4,
-        cellSize: 74,
-        anchor: 59,
-        focal: focal,
-        scale: 0.78,
-        itemCount: 60,
-        viewportHeight: 700,
+      // Unclamped cell 59's row top would be 14 * 76 = 1064 > 1138 - 700.
+      expect(14 * 76, greaterThan(1138 - 700));
+      expect(
+        anchoredScrollOffset(
+          columns: 4,
+          cellSize: 74,
+          anchor: 59,
+          itemCount: 60,
+          viewportHeight: 700,
+        ),
+        closeTo(1138 - 700, 1e-9),
       );
-      expect(offset, closeTo(1138 - 700, 1e-9));
     });
 
     test('(f) cellIndexAt finds the cell under a point', () {

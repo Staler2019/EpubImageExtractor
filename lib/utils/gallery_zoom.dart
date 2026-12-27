@@ -90,24 +90,20 @@ Rect pinchedRect(Rect r, Offset focal, double scale) => Rect.fromLTRB(
 );
 
 /// The scroll offset at [columns] of [cellSize] that puts [anchor]'s row top
-/// where the pinch drew it on release, clamped to the scroll range.
+/// at the gallery's top, clamped to the scroll range.
 double anchoredScrollOffset({
-  required GridSlots from,
   required int columns,
   required double cellSize,
+  double spacing = 2,
   required int anchor,
-  required Offset focal,
-  required double scale,
   required int itemCount,
   required double viewportHeight,
 }) {
-  final spacing = from.spacing;
-  final target = pinchedRect(from.cellRect(anchor), focal, scale).top;
   final rowTop = (anchor ~/ columns) * (cellSize + spacing);
   final rows = (itemCount / columns).ceil();
   final contentHeight = rows * cellSize + math.max(0, rows - 1) * spacing;
   final maxOffset = math.max(0.0, contentHeight - viewportHeight);
-  return (rowTop - target).clamp(0.0, maxOffset);
+  return rowTop.clamp(0.0, maxOffset);
 }
 
 /// The index of the cell under [p] (viewport coordinates), clamped to

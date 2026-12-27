@@ -499,16 +499,16 @@ void main() {
       return (g1, g2);
     }
 
-    testWidgets('(a) the grid scales with the fingers about their midpoint '
-        'and snaps on release', (tester) async {
+    testWidgets('(a) the grid scales with the fingers about its top-left '
+        'corner and snaps on release', (tester) async {
       final host = await pumpPinch(tester);
       const center = Offset(195, 400);
       final (g1, g2) = await pinch(tester, center, 100, 78);
       final m = pinchMatrix(tester);
       expect(m.entry(0, 0), closeTo(0.78, 0.01));
-      final mapped = MatrixUtils.transformPoint(m, center);
-      expect(mapped.dx, closeTo(center.dx, 0.01));
-      expect(mapped.dy, closeTo(center.dy, 0.01));
+      final mapped = MatrixUtils.transformPoint(m, Offset.zero);
+      expect(mapped.dx, closeTo(0, 0.01));
+      expect(mapped.dy, closeTo(0, 0.01));
 
       await g2.up();
       await g1.up();
@@ -597,45 +597,50 @@ void main() {
       expect(cell(tester, 3).top, greaterThan(cell(tester, 0).top + 10));
     });
 
-    /// Scrolls to 400 and pinches cell 13 to 0.78; returns the cell's rect
-    /// before the pinch and the focal.
-    Future<(Rect, Offset)> pinchCell13(WidgetTester tester) async {
+    /// Scrolls to 400 (3 columns: row 3, cells 9–11, at the top with 8 px
+    /// scrolled off) and pinches around cell 13's centre to 0.78; returns
+    /// the cell's rect before the pinch.
+    Future<Rect> pinchCell13(WidgetTester tester) async {
       position(tester).jumpTo(400);
       await tester.pump();
       final before = cell(tester, 13);
-      final focal = before.center;
-      final (g1, g2) = await pinch(tester, focal, 100, 78);
+      final (g1, g2) = await pinch(tester, before.center, 100, 78);
       await g2.up();
       await g1.up();
-      return (before, focal);
+      return before;
     }
 
-    testWidgets('(f) the row under the fingers keeps its height on release', (
+    Offset gridOrigin(WidgetTester tester) =>
+        tester.getTopLeft(find.byType(GridView));
+
+    testWidgets('(f) the top-left cell row goes to the top on release', (
       tester,
     ) async {
       final host = await pumpPinch(tester);
-      final (before, focal) = await pinchCell13(tester);
+      await pinchCell13(tester);
       await tester.pump();
       expect(host.changes, [1]);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(
-        cell(tester, 13).top,
-        closeTo(pinchedRect(before, focal, 0.78).top, 0.5),
-      );
+      final origin = gridOrigin(tester);
+      // Cell 9 was at the top-left; at 4 columns its row starts with cell 8.
+      expect(cell(tester, 8).top, closeTo(origin.dy, 0.5));
+      expect(cell(tester, 8).left, closeTo(origin.dx, 0.5));
+      expect(cell(tester, 9).left - cell(tester, 8).left, closeTo(98, 0.5));
     });
 
     testWidgets('(g) the cells move to their new place over 300 ms', (
       tester,
     ) async {
       await pumpPinch(tester);
-      final (before, focal) = await pinchCell13(tester);
+      final origin = gridOrigin(tester);
+      final before = await pinchCell13(tester);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
       final mid = cell(tester, 13);
       await tester.pump(const Duration(milliseconds: 150));
       final after = cell(tester, 13);
       final expected = Rect.lerp(
-        pinchedRect(before, focal, 0.78),
+        pinchedRect(before, origin, 0.78),
         after,
         Easing.standard.transform(0.5),
       )!;
@@ -649,16 +654,16 @@ void main() {
       tester,
     ) async {
       final host = await pumpPinch(tester, disableAnimations: true);
-      final (before, focal) = await pinchCell13(tester);
+      await pinchCell13(tester);
       await tester.pump();
       expect(host.changes, [1]);
       final first = cell(tester, 13);
+      expect(cell(tester, 8).top, closeTo(gridOrigin(tester).dy, 0.5));
       await tester.pump(const Duration(milliseconds: 300));
       final last = cell(tester, 13);
       expect(first.left, closeTo(last.left, 0.5));
       expect(first.top, closeTo(last.top, 0.5));
       expect(first.width, closeTo(last.width, 0.5));
-      expect(first.top, closeTo(pinchedRect(before, focal, 0.78).top, 0.5));
     });
 
     testWidgets('(i) one finger still scrolls', (tester) async {
@@ -706,6 +711,13 @@ void main() {
       );
       await pinchPad.panZoomStart(at);
       await pinchPad.panZoomUpdate(at, scale: 0.78);
+      await tester.pump();
+      final mapped = MatrixUtils.transformPoint(
+        pinchMatrix(tester),
+        Offset.zero,
+      );
+      expect(mapped.dx, closeTo(0, 0.01));
+      expect(mapped.dy, closeTo(0, 0.01));
       await pinchPad.panZoomEnd();
       expect(host.changes, [1]);
       await tester.pump();
@@ -792,6 +804,32 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         await scrollWheel(tester, 40);
         expect(host.changes, [1]);
+        await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
+    testWidgets(
+      '(p) a ⌘ + wheel step puts the top-left cell row at the top',
+      (tester) async {
+        final host = await pumpPinch(tester);
+        await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump();
+        position(tester).jumpTo(400);
+        await tester.pump();
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: cell(tester, 13).center,
+            scrollDelta: const Offset(0, 40),
+          ),
+        );
+        expect(host.changes, [1]);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        final origin = gridOrigin(tester);
+        expect(cell(tester, 8).top, closeTo(origin.dy, 0.5));
+        expect(cell(tester, 9).left - cell(tester, 8).left, closeTo(98, 0.5));
         await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
         await tester.pumpAndSettle();
       },

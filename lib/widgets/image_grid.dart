@@ -299,7 +299,9 @@ class _ImageGridState extends State<ImageGrid>
       spacing: _spacing,
       scrollOffset: _scroll.position.pixels,
     );
-    final focal = Offset.lerp(a, b, 0.5)!;
+    // The pinch is centred on the grid's top-left corner, wherever the
+    // fingers are.
+    const focal = Offset.zero;
     // A new pinch replaces a running settle: the cells draw from the
     // current layout.
     _pendingSettle = null;
@@ -328,7 +330,6 @@ class _ImageGridState extends State<ImageGrid>
       bounds.min,
       bounds.max,
     );
-    pinch.focal = Offset.lerp(a, b, 0.5)!;
     _pinchMatrix.value = _scaleAbout(pinch.focal, pinch.scale);
   }
 
@@ -348,8 +349,8 @@ class _ImageGridState extends State<ImageGrid>
         b: event.pointer,
         startDistance: 1,
         from: slots,
-        focal: event.localPosition,
-        anchor: cellIndexAt(slots, event.localPosition, widget.images.length),
+        focal: Offset.zero,
+        anchor: cellIndexAt(slots, Offset.zero, widget.images.length),
       );
       setState(() => _pinching = true);
     } else if (!pinch.has(event.pointer)) {
@@ -357,7 +358,6 @@ class _ImageGridState extends State<ImageGrid>
     }
     final bounds = pinchScaleBounds(widget.columnLevels, widget.crossAxisCount);
     pinch.scale = event.scale.clamp(bounds.min, bounds.max);
-    pinch.focal = event.localPosition;
     _pinchMatrix.value = _scaleAbout(pinch.focal, pinch.scale);
   }
 
@@ -384,8 +384,8 @@ class _ImageGridState extends State<ImageGrid>
         b: -1,
         startDistance: 1,
         from: slots,
-        focal: scroll.localPosition,
-        anchor: cellIndexAt(slots, scroll.localPosition, widget.images.length),
+        focal: Offset.zero,
+        anchor: cellIndexAt(slots, Offset.zero, widget.images.length),
       );
       setState(() {});
       widget.onLevelChanged?.call(next);
@@ -421,8 +421,8 @@ class _ImageGridState extends State<ImageGrid>
         ..multiply(Matrix4.translationValues(-focal.dx, -focal.dy, 0));
 
   /// Starts the settle of a finished pinch, if one is pending: when the
-  /// column count changed, scrolls so the anchor's row keeps the height it
-  /// had on release; then moves every cell from where the pinch drew it to
+  /// column count changed, scrolls so the anchor's row (the cell that was at
+  /// the grid's top-left) goes to the top; then moves every cell from where the pinch drew it to
   /// its new slot. Runs in layout, before the GridView lays out. Returns
   /// whether a settle was pending.
   bool _startSettle(
@@ -439,12 +439,10 @@ class _ImageGridState extends State<ImageGrid>
     var offset = position.pixels;
     if (cols != _columns) {
       offset = anchoredScrollOffset(
-        from: pending.from,
         columns: cols,
         cellSize: cellSize,
+        spacing: _spacing,
         anchor: pending.anchor,
-        focal: pending.focal,
-        scale: pending.scale,
         itemCount: widget.images.length,
         viewportHeight: viewportHeight,
       );
