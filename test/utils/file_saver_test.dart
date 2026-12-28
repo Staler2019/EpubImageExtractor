@@ -114,4 +114,18 @@ void main() {
       await expectLater(saveImageFiles({}), completes);
     });
   });
+
+  group('availableFileName', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('names'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test('keeps a free name, else counts up from 2', () {
+      expect(availableFileName(dir.path, 'a-cutout.png'), 'a-cutout.png');
+      File('${dir.path}/a-cutout.png').createSync();
+      expect(availableFileName(dir.path, 'a-cutout.png'), 'a-cutout-2.png');
+      File('${dir.path}/a-cutout-2.png').createSync();
+      expect(availableFileName(dir.path, 'a-cutout.png'), 'a-cutout-3.png');
+    });
+  });
 }

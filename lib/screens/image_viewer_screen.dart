@@ -1,17 +1,27 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as path;
 
 import '../models/book_model.dart';
+import '../models/cutout_selection.dart';
+import '../models/cutout_state.dart';
 import '../repositories/epub_repository.dart';
+import '../services/cutout_controller.dart';
 import '../services/directory_selector.dart';
+import '../services/segmentation_engine.dart';
+import '../utils/cutout_hit.dart';
+import '../utils/file_saver.dart';
 import '../utils/hero_rect.dart';
 import '../utils/viewer_gesture_logic.dart';
+import '../widgets/cutout_layer.dart';
+import '../widgets/cutout_panel.dart';
 
 /// Reports where an [ImageViewerScreen] draws its current picture, for the
 /// thumbnail flight. One probe can serve several viewers in turn: it follows
@@ -28,6 +38,10 @@ class ViewerPictureProbe {
   /// Null before layout.
   Rect? areaRect() => _state?._areaRect();
 
+  /// Lets the viewer take the system Back: true when it put a cutout down and
+  /// must stay open.
+  bool handleBack() => _state?._handleBack() ?? false;
+
   void _attach(_ImageViewerScreenState state) => _state = state;
 
   void _detach(_ImageViewerScreenState state) {
@@ -35,7 +49,8 @@ class ViewerPictureProbe {
   }
 }
 
-/// Full-screen viewer: swipe, pinch, drag-down to close, thumbnail strip.
+/// Full-screen viewer: swipe, pinch, drag-down to close, thumbnail strip, and
+/// a long press to cut an object out of the picture.
 class ImageViewerScreen extends StatefulWidget {
   const ImageViewerScreen({
     super.key,
@@ -49,6 +64,7 @@ class ImageViewerScreen extends StatefulWidget {
     this.showStrip = true,
     this.probe,
     this.hidePicture = false,
+    this.segmentationEngine = const UnsupportedSegmentationEngine(),
   });
 
   final List<BookImage> images;
@@ -74,6 +90,10 @@ class ImageViewerScreen extends StatefulWidget {
   /// Whether the current page's picture is left undrawn (opacity 0), for a
   /// flight drawing it instead. Other pages and all gestures are unchanged.
   final bool hidePicture;
+
+  /// Finds the object under a long press. Where it is unsupported, a long press
+  /// does nothing.
+  final SegmentationEngine segmentationEngine;
 
   @override
   State<ImageViewerScreen> createState() => _ImageViewerScreenState();
@@ -133,6 +153,21 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   /// full-screen viewer.
   final _messenger = GlobalKey<ScaffoldMessengerState>();
 
+  // cutout: the long press is timed from the raw pointers too, for the same
+  // reason as the tap
+  static const double _minCutoutSide = 128;
+  late final CutoutController _cutout;
+  Timer? _press;
+  PointMode _tapMode = PointMode.include;
+  bool _savingCutout = false;
+  final _barsKey = GlobalKey();
+
+  /// The height of the bottom bars, which the cutout panel covers.
+  double _barsHeight = 0;
+
+  /// The controller's notice already shown.
+  CutoutNotice? _notified;
+
   bool get _instant => MediaQuery.disableAnimationsOf(context);
 
   @override
@@ -150,6 +185,9 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       });
     _chrome = AnimationController(vsync: this, duration: Durations.short4);
     widget.probe?._attach(this);
+    _cutout = CutoutController(engine: widget.segmentationEngine)
+      ..addListener(_onCutout);
+    unawaited(_cutout.checkSupport());
   }
 
   @override
@@ -163,6 +201,10 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   @override
   void dispose() {
     widget.probe?._detach(this);
+    _press?.cancel();
+    _cutout
+      ..removeListener(_onCutout)
+      ..dispose();
     if (_hidden) _setSystemBars(hidden: false);
     _chrome.dispose();
     _spring.dispose();
@@ -183,6 +225,10 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         if (!mounted || widget.initialIndex == _index) return;
         _goTo(widget.initialIndex, notify: false);
       });
+    }
+    if (_index >= widget.images.length ||
+        !identical(widget.images[_index].data, oldWidget.images[_index].data)) {
+      _cutout.close();
     }
   }
 
@@ -226,15 +272,26 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       _tapDown = e.position;
       _tapDownTime = e.timeStamp;
       _tapSpoiled = false;
+      if (e.buttons == kPrimaryButton) {
+        _press = Timer(kLongPressTimeout, () => _onLongPress(e.position));
+      } else if (_cutout.state.isActive) {
+        _spoilTap();
+      }
     } else {
-      _tapSpoiled = true;
+      _spoilTap();
     }
+  }
+
+  /// The current touch is neither a tap nor a long press.
+  void _spoilTap() {
+    _tapSpoiled = true;
+    _press?.cancel();
   }
 
   void _onPointerMove(PointerMoveEvent e) {
     final down = _tapDown;
     if (down != null && (e.position - down).distance > kTouchSlop) {
-      _tapSpoiled = true;
+      _spoilTap();
     }
   }
 
@@ -245,14 +302,18 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     if (!_tapSpoiled &&
         downTime != null &&
         e.timeStamp - downTime < kLongPressTimeout) {
-      _toggleChrome();
+      if (_cutout.state.isActive) {
+        _addCutoutPoint(e.position);
+      } else {
+        _toggleChrome();
+      }
     }
-    _tapSpoiled = true;
+    _spoilTap();
   }
 
   void _onPointerCancel(PointerCancelEvent e) {
     _session = _session.pointerUp();
-    _tapSpoiled = true;
+    _spoilTap();
   }
 
   void _toggleChrome() {
@@ -280,6 +341,73 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     );
   }
 
+  // ---- cutout -------------------------------------------------------------
+
+  void _onLongPress(Offset at) {
+    if (!_cutout.supported || _cutout.state.isActive) return;
+    final image = widget.images[_index];
+    final stream = MemoryImage(
+      image.data,
+    ).resolve(createLocalImageConfiguration(context));
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (info, synchronous) {
+        stream.removeListener(listener);
+        // The picture on screen is at hand; one still decoding is not shown
+        // yet, so there was nothing to press.
+        if (synchronous) _startCutout(info.image.clone(), at);
+        info.dispose();
+      },
+      onError: (error, stackTrace) {
+        stream.removeListener(listener);
+        _say(
+          'Failed to cut out object: the picture cannot be read',
+          isError: true,
+        );
+      },
+    );
+    stream.addListener(listener);
+  }
+
+  void _startCutout(ui.Image picture, Offset at) {
+    final size = Size(picture.width.toDouble(), picture.height.toDouble());
+    final p = normalisedImagePoint(at, _pictureRect(size));
+    if (p == null || size.longestSide <= _minCutoutSide) {
+      picture.dispose();
+      return;
+    }
+    // The rest of this touch does nothing more.
+    _spoilTap();
+    _mode = GestureMode.inert;
+    _tapMode = PointMode.include;
+    _barsHeight = _barsKey.currentContext?.size?.height ?? 0;
+    unawaited(Feedback.forLongPress(context));
+    unawaited(_cutout.start(picture, SelectionPoint.include(p.x, p.y)));
+  }
+
+  void _addCutoutPoint(Offset at) {
+    final picture = _cutout.picture!;
+    final size = Size(picture.width.toDouble(), picture.height.toDouble());
+    final p = normalisedImagePoint(at, _pictureRect(size));
+    if (p == null) return;
+    unawaited(_cutout.tap(SelectionPoint.of(_tapMode, p.x, p.y)));
+  }
+
+  void _onCutout() {
+    setState(() {});
+    final notice = _cutout.state.notice;
+    if (notice != null && !identical(notice, _notified)) {
+      _say(notice.message, isError: notice.isError);
+    }
+    _notified = notice;
+  }
+
+  bool _handleBack() {
+    if (!_cutout.state.isActive) return false;
+    _cutout.close();
+    return true;
+  }
+
   // ---- page helpers -------------------------------------------------------
 
   void _jumpPixels(double pixels) {
@@ -289,6 +417,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
 
   void _setIndex(int i, {bool notify = true}) {
     if (i == _index) return;
+    _cutout.close();
     setState(() {
       _index = i;
       _scale = 1;
@@ -362,7 +491,11 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       multiTouched: _session.multiTouched,
     );
     if (_mode == GestureMode.ignore || _mode == GestureMode.zoom) {
-      _tapSpoiled = true;
+      _spoilTap();
+    }
+    // A lifted object can be zoomed and panned, but not swiped away.
+    if (_cutout.state.isActive && _mode == GestureMode.undecided) {
+      _mode = GestureMode.inert;
     }
     _startScale = _scale;
     _lastFocal = d.localFocalPoint;
@@ -393,7 +526,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         final decided = ViewerGestureLogic.decideAxis(_acc);
         if (decided == GestureMode.undecided) return;
         _mode = decided;
-        _tapSpoiled = true;
+        _spoilTap();
         if (decided == GestureMode.page && _acc.dx.abs() >= _acc.dy.abs()) {
           _jumpPixels(_pages.position.pixels - _acc.dx);
         } else if (decided == GestureMode.dismiss) {
@@ -405,14 +538,16 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         setState(() => _dragDy = math.max(0, _dragDy + delta.dy));
       case GestureMode.pan:
         final r = ViewerGestureLogic.clampOffset(_offset + delta, _scale, _box);
-        final previous = _handover;
-        _handover = ViewerGestureLogic.accumulateEdge(
-          previous,
-          r.overflowX,
-          delta.dx,
-        );
-        if (previous != 0 || _handover != 0) {
-          _jumpPixels(_index * _box.width - _handover);
+        if (!_cutout.state.isActive) {
+          final previous = _handover;
+          _handover = ViewerGestureLogic.accumulateEdge(
+            previous,
+            r.overflowX,
+            delta.dx,
+          );
+          if (previous != 0 || _handover != 0) {
+            _jumpPixels(_index * _box.width - _handover);
+          }
         }
         setState(() => _offset = r.offset);
       case GestureMode.inert:
@@ -531,6 +666,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
 
     final t = Easing.standard.transform(_chrome.value);
     final barsOpacity = bars * (1 - t);
+    final cutting = _cutout.state.isActive;
 
     return ScaffoldMessenger(
       key: _messenger,
@@ -539,28 +675,31 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         body: Material(
           key: const Key('viewer-background'),
           color: Colors.black.withValues(alpha: 1 - f),
-          child: Column(
-            children: [
-              ClipRect(
-                key: const Key('viewer-top-bar'),
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  heightFactor: 1 - t,
-                  child: IgnorePointer(
-                    ignoring: _hidden,
-                    child: Opacity(
-                      opacity: barsOpacity,
-                      child: SafeArea(
-                        bottom: false,
-                        child: SizedBox(
-                          height: 56,
-                          child: Center(
-                            child: Text(
-                              'Image ${_index + 1} of ${widget.images.length}',
-                              style: TextStyle(
-                                color: cs.onSurfaceVariant,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
+          child: _underPanel(
+            cutting,
+            Column(
+              children: [
+                ClipRect(
+                  key: const Key('viewer-top-bar'),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    heightFactor: 1 - t,
+                    child: IgnorePointer(
+                      ignoring: _hidden,
+                      child: Opacity(
+                        opacity: barsOpacity,
+                        child: SafeArea(
+                          bottom: false,
+                          child: SizedBox(
+                            height: 56,
+                            child: Center(
+                              child: Text(
+                                'Image ${_index + 1} of ${widget.images.length}',
+                                style: TextStyle(
+                                  color: cs.onSurfaceVariant,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                             ),
                           ),
@@ -569,40 +708,76 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
                     ),
                   ),
                 ),
-              ),
-              Expanded(child: _buildPictureArea(f)),
-              ClipRect(
-                key: const Key('viewer-bottom-bar'),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  heightFactor: 1 - t,
-                  child: IgnorePointer(
-                    ignoring: _hidden,
-                    child: Opacity(
-                      opacity: barsOpacity,
-                      child: Container(
-                        color: cs.surfaceContainer,
-                        child: SafeArea(
-                          top: false,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (widget.showStrip) _buildStrip(cs, size.width),
-                              _buildMeta(cs, image),
-                              _buildBar(cs, image),
-                            ],
+                Expanded(child: _buildPictureArea(f)),
+                ExcludeSemantics(
+                  excluding: cutting,
+                  child: ExcludeFocus(
+                    excluding: cutting,
+                    child: ClipRect(
+                      key: const Key('viewer-bottom-bar'),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        heightFactor: 1 - t,
+                        child: IgnorePointer(
+                          ignoring: _hidden,
+                          child: Opacity(
+                            opacity: barsOpacity,
+                            child: Container(
+                              key: _barsKey,
+                              color: cs.surfaceContainer,
+                              child: SafeArea(
+                                top: false,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (widget.showStrip)
+                                      _buildStrip(cs, size.width),
+                                    _buildMeta(cs, image),
+                                    _buildBar(cs, image),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  /// [child] with the cutout panel over its bottom while [cutting].
+  Widget _underPanel(bool cutting, Widget child) {
+    final state = _cutout.state;
+    return Stack(
+      children: [
+        Positioned.fill(child: child),
+        if (cutting)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: CutoutPanel(
+              analysing: state.status == CutoutStatus.analysing,
+              mode: _tapMode,
+              area: _cutout.area,
+              minHeight: _barsHeight,
+              onMode: (m) => setState(() => _tapMode = m),
+              onArea: _cutout.dragArea,
+              onAreaEnd: _cutout.endArea,
+              onUndo: state.canUndo ? _cutout.undo : null,
+              onClose: _cutout.close,
+              onSave: state.busy || _savingCutout ? null : _saveCutout,
+            ),
+          ),
+      ],
     );
   }
 
@@ -646,6 +821,24 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
                     child = Opacity(opacity: 0, child: child);
                   }
                   final s = _scale * (1 - f * 0.3);
+                  final lifting = _cutout.picture;
+                  if (lifting != null && !widget.hidePicture) {
+                    child = Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        child,
+                        CutoutLayer(
+                          picture: lifting,
+                          scale: s,
+                          pressed: _cutout.state.pressed,
+                          object: _cutout.object,
+                          points:
+                              _cutout.state.current?.selection.points ??
+                              const [],
+                        ),
+                      ],
+                    );
+                  }
                   child = Transform(
                     key: const Key('viewer-current-transform'),
                     transform: Matrix4.identity()
@@ -780,18 +973,47 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
-  void _showError(String message) {
+  void _showError(String message) => _say(message, isError: true);
+
+  void _say(String message, {required bool isError}) {
     if (!mounted) return;
     _messenger.currentState?.showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: Colors.red,
+        backgroundColor: isError ? Colors.red : null,
         duration: const Duration(seconds: 4),
       ),
     );
   }
 
-  Future<void> _saveImage(BookImage image) async {
+  /// Saves the lifted object as `<picture>-cutout.png`.
+  Future<void> _saveCutout() async {
+    // Starts from what is lifted now, while the directory is being picked.
+    final png = _cutout.encodePng()..ignore();
+    final image = widget.images[_index];
+    final base = path.basenameWithoutExtension(image.name);
+    setState(() => _savingCutout = true);
+    await _saveImage(
+      image,
+      inDirectory: (dir) async {
+        final name = availableFileName(dir, '$base-cutout.png');
+        return BookImage(
+          id: name,
+          name: name,
+          mimeType: 'image/png',
+          data: await png,
+        );
+      },
+    );
+    if (mounted) setState(() => _savingCutout = false);
+  }
+
+  /// Asks for a directory and saves [image] there, or what [inDirectory] makes
+  /// for the chosen one.
+  Future<void> _saveImage(
+    BookImage image, {
+    Future<BookImage> Function(String directoryPath)? inDirectory,
+  }) async {
     String? dirPath;
     try {
       dirPath = await widget.directorySelector.selectDirectory(context);
@@ -806,7 +1028,10 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     if (dirPath == null || dirPath.isEmpty) return;
 
     try {
-      final savedPath = await widget.repository.saveImage(image, dirPath);
+      final savedPath = await widget.repository.saveImage(
+        await inDirectory?.call(dirPath) ?? image,
+        dirPath,
+      );
       if (!mounted) return;
       _messenger.currentState?.showSnackBar(
         SnackBar(

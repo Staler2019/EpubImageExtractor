@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../models/book_model.dart';
 import '../models/extraction_result.dart';
+import '../providers/cutout_providers.dart';
 import '../providers/epub_providers.dart';
 import '../providers/gallery_zoom_provider.dart';
 import '../providers/theme_provider.dart';
@@ -80,6 +81,7 @@ class HomeScreen extends HookConsumerWidget {
     void show(int i) => shown.value = i;
     void close() => shown.value = null;
     final repository = ref.read(epubRepositoryProvider);
+    final segmentationEngine = ref.watch(segmentationEngineProvider);
     // Shared by whichever gallery is on screen, so the full-screen layer
     // flies from and back into its cells.
     final gridProbe = useMemoized(ImageGridProbe.new);
@@ -123,6 +125,7 @@ class HomeScreen extends HookConsumerWidget {
                     onShow: show,
                     onClose: close,
                     gridProbe: gridProbe,
+                    segmentationEngine: segmentationEngine,
                   )
                 : _PhoneBody(
                     selectedEpub: selectedEpub,
@@ -151,6 +154,7 @@ class HomeScreen extends HookConsumerWidget {
                 onClose: close,
                 repository: repository,
                 gridProbe: gridProbe,
+                segmentationEngine: segmentationEngine,
               ),
             ),
         ],
