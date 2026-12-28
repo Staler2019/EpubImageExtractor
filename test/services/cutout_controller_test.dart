@@ -369,6 +369,50 @@ void main() {
       await c.endArea(30);
       expect(c.state.steps, hasLength(3));
     });
+
+    test(
+      '(A) a value that fails on the way leaves the drag one step',
+      () async {
+        await c.dragArea(70);
+        renderer.error = StateError('broken');
+        await c.dragArea(60);
+        expect(c.state.notice, isNull, reason: 'the drag may still end well');
+        expect(c.state.steps, hasLength(1));
+        renderer.error = null;
+        await c.dragArea(50);
+        await c.endArea(40);
+        expect(c.area, closeTo(40, 1e-9));
+        expect(c.state.steps, hasLength(2));
+        expect(c.state.notice, isNull);
+        await c.undo();
+        expect(c.area, closeTo(80, 1e-9));
+      },
+    );
+
+    test('(B) a drag that fails at its end keeps what it had', () async {
+      await c.dragArea(70);
+      renderer.error = StateError('broken');
+      await c.endArea(40);
+      expect(c.area, closeTo(70, 1e-9));
+      expect(c.state.steps, hasLength(2));
+      expect(c.state.notice!.isError, isTrue);
+    });
+
+    test('(C) a failed drag does not take the next one with it', () async {
+      renderer.gated = true;
+      renderer.error = StateError('broken');
+      final first = c.endArea(40);
+      final rest = [c.dragArea(60), c.endArea(60)];
+      await renderer.open(0);
+      while (renderer.gates.length < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      renderer.error = null;
+      renderer.gates[1].complete();
+      await Future.wait([first, ...rest]);
+      expect(c.area, closeTo(60, 1e-9));
+      expect(c.state.steps, hasLength(2));
+    });
   });
 
   test('(p) undo takes back a tap', () async {

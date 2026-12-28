@@ -159,7 +159,13 @@ class CutoutController extends ChangeNotifier {
     try {
       while (_wanted.isNotEmpty) {
         final wanted = _wanted.removeAt(0);
-        final object = await _cut(current.mask, wanted.selection);
+        CutoutObject? object;
+        CutoutNotice? notice;
+        try {
+          object = await _cut(current.mask, wanted.selection);
+        } catch (e) {
+          notice = _failed(_reason(e));
+        }
         if (run != _run) {
           object?.dispose();
           return;
@@ -168,13 +174,11 @@ class CutoutController extends ChangeNotifier {
           _kept = wanted.selection;
           _replaceObject(object, _state);
         }
-        if (wanted.last) _endDrag(current);
+        // A failure on the way is not told: the drag may still end well.
+        if (!wanted.last) continue;
+        _endDrag(current);
+        if (notice != null) _set(_state.copyWith(busy: false, notice: notice));
       }
-    } catch (e) {
-      if (run != _run) return;
-      _wanted.clear();
-      _endDrag(current);
-      _set(_state.copyWith(busy: false, notice: _failed(_reason(e))));
     } finally {
       if (run == _run) _cutting = false;
     }
