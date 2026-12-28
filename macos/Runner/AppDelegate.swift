@@ -15,8 +15,8 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
-    super.applicationDidFinishLaunching(notification)
-
+    // No call to super: FlutterAppDelegate does not implement this, so it would
+    // raise, AppKit would swallow it, and no channel below would exist.
     guard let controller = mainFlutterWindow?.contentViewController as? FlutterViewController else {
       return
     }
