@@ -129,6 +129,10 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   Duration? _tapDownTime;
   bool _tapSpoiled = false;
 
+  /// The viewer's own messenger: messages of an outer one would lie behind a
+  /// full-screen viewer.
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+
   bool get _instant => MediaQuery.disableAnimationsOf(context);
 
   @override
@@ -529,6 +533,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     final barsOpacity = bars * (1 - t);
 
     return ScaffoldMessenger(
+      key: _messenger,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: Material(
@@ -777,7 +782,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
 
   void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    _messenger.currentState?.showSnackBar(
       SnackBar(
         content: Text(message),
         backgroundColor: Colors.red,
@@ -803,7 +808,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     try {
       final savedPath = await widget.repository.saveImage(image, dirPath);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      _messenger.currentState?.showSnackBar(
         SnackBar(
           content: Text('Image saved to $savedPath'),
           duration: const Duration(seconds: 3),
