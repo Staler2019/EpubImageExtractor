@@ -118,14 +118,8 @@ class SegmentationProcess(private val context: Context) : SegmentationConnector 
 
         override fun kill() {
             unbind()
-            if (pid != 0) {
-                // Its binder tells when it is gone.
-                Process.killProcess(pid)
-            } else {
-                // Not connected yet, so it was never asked to load a model.
-                endLeftovers {}
-                main.post(::died)
-            }
+            // Its binder tells when it is gone.
+            Process.killProcess(pid)
         }
 
         private fun send(what: Int, id: Int, fill: Bundle.() -> Unit) {

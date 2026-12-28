@@ -48,7 +48,7 @@ interface SegmentationConnection {
     /** Lets the process go. */
     fun unbind()
 
-    /** Ends the process at once, so that nothing more is sent. */
+    /** Ends a process that is ready at once, so that nothing more is sent. */
     fun kill()
 }
 
@@ -301,13 +301,18 @@ class SegmentationClient(
         ending = link
         link.onEnded += result
         scheduler.after(END_MILLIS) { link.ended(false) }
-        link.connection!!.kill()
+        // The system does not list a process that is still starting, so that one
+        // is ended as soon as it answers. It has no model until then.
+        if (link.isReady) link.connection!!.kill() else link.isUnwanted = true
     }
 
     /** What is known about one process. Late messages of old ones are dropped. */
     private inner class Link : SegmentationConnector.Listener {
         var connection: SegmentationConnection? = null
         var isReady = false
+
+        /** Whether the process ends as soon as it is ready. */
+        var isUnwanted = false
 
         /** The picture the process has. */
         var holds: PictureKey? = null
@@ -327,6 +332,10 @@ class SegmentationClient(
         }
 
         override fun onReady() {
+            if (isUnwanted) {
+                connection!!.kill()
+                return
+            }
             if (link !== this) return
             isReady = true
             send()

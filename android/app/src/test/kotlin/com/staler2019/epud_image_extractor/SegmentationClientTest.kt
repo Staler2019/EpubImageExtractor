@@ -205,6 +205,42 @@ class SegmentationClientTest {
     }
 
     @Test
+    fun `a process still starting is ended once it is there, and only then reported`() {
+        val a = Viewer()
+        a.load()
+        a.segment()
+        val starting = process
+        var withdrawal: Withdrawal? = null
+
+        client.withdrawConsent { withdrawal = it }
+
+        assertEquals(emptyList<String>(), starting.sent)
+        assertEquals(null, withdrawal)
+        starting.ready()
+        assertEquals(listOf("kill"), starting.sent)
+        assertEquals(null, withdrawal)
+        starting.die()
+        assertEquals(Withdrawal(saved = true, ended = true), withdrawal)
+    }
+
+    @Test
+    fun `a process that starts too late is reported, and still ended`() {
+        val a = Viewer()
+        a.load()
+        a.segment()
+        val starting = process
+        var withdrawal: Withdrawal? = null
+        client.withdrawConsent { withdrawal = it }
+        clock.advance(2_000)
+        assertEquals(Withdrawal(saved = true, ended = false), withdrawal)
+        assertEquals(emptyList<String>(), starting.sent)
+
+        starting.ready()
+
+        assertEquals(listOf("kill"), starting.sent)
+    }
+
+    @Test
     fun `withdrawing while a process ends waits for that one`() {
         val a = Viewer()
         a.load()
