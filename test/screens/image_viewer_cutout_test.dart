@@ -406,6 +406,47 @@ void main() {
       expect(isLifted(tester), isTrue);
     });
 
+    testWidgets('(x) lifted while pulling at the edge, it is not swiped away', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      final mid = on(tester, 0.5, 0.5);
+      final a = await tester.startGesture(mid - const Offset(50, 0));
+      final b = await tester.startGesture(
+        mid + const Offset(50, 0),
+        pointer: 93,
+      );
+      for (var i = 0; i < 10; i++) {
+        await a.moveBy(const Offset(-10, 0));
+        await b.moveBy(const Offset(10, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await a.up();
+      await b.up();
+      final m = pageTransform(tester).storage;
+      final toEdge = 400 - 400 * m[0] - m[12];
+      final pan = await tester.startGesture(mid);
+      await pan.moveBy(Offset(toEdge, 0));
+      await pan.up();
+      await tester.pumpAndSettle();
+      expect(pageTransform(tester).storage[12], 400 - 400 * m[0]);
+      expect(pagePixels(tester), 0);
+
+      // A finger is never quite still: this pulls at the edge.
+      final press = await tester.startGesture(mid);
+      await press.moveBy(const Offset(-4, 0));
+      await tester.pump(const Duration(milliseconds: 500));
+      await press.up(timeStamp: const Duration(milliseconds: 500));
+      await until(tester, () => isLifted(tester));
+      expect(pagePixels(tester), 0);
+
+      await tester.flingFrom(mid, const Offset(-200, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(pagePixels(tester), 0);
+      expect(indexes, isEmpty);
+      expect(isLifted(tester), isTrue);
+    });
+
     testWidgets('(i) a tap adds a point of the chosen kind', (tester) async {
       await openViewer(tester);
       await lift(tester);

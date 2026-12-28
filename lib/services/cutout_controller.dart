@@ -131,7 +131,10 @@ class CutoutController extends ChangeNotifier {
   }
 
   bool _cutting = false;
-  ({CutoutSelection selection, bool last})? _wanted;
+
+  /// Areas still to be cut: the ends of drags, and at most one value of a drag
+  /// going on.
+  final _wanted = <({CutoutSelection selection, bool last})>[];
 
   /// Recuts at [area] while the slider moves; no step is added yet.
   Future<void> dragArea(double area) => _setArea(area, last: false);
@@ -144,16 +147,16 @@ class CutoutController extends ChangeNotifier {
     if (current == null || _state.busy) return;
     final selection = current.selection.withArea(area);
     _dragged = selection;
-    _wanted = (selection: selection, last: last);
+    if (_wanted.isNotEmpty && !_wanted.last.last) _wanted.removeLast();
+    _wanted.add((selection: selection, last: last));
     notifyListeners();
     if (_cutting) return;
     // One cut at a time; a value replaced while waiting is never cut.
     _cutting = true;
     final run = ++_run;
     try {
-      while (_wanted != null && run == _run) {
-        final wanted = _wanted!;
-        _wanted = null;
+      while (_wanted.isNotEmpty) {
+        final wanted = _wanted.removeAt(0);
         final object = await _cut(current.mask, wanted.selection);
         if (run != _run) {
           object?.dispose();
@@ -165,6 +168,11 @@ class CutoutController extends ChangeNotifier {
         }
         if (wanted.last) _endDrag(current);
       }
+    } catch (e) {
+      if (run != _run) return;
+      _wanted.clear();
+      _endDrag(current);
+      _set(_state.copyWith(busy: false, notice: _failed(_reason(e))));
     } finally {
       if (run == _run) _cutting = false;
     }
@@ -176,7 +184,8 @@ class CutoutController extends ChangeNotifier {
   void _endDrag(CutoutStep from) {
     final kept = _kept;
     _kept = null;
-    _dragged = null;
+    // The next drag may have begun already.
+    if (_wanted.isEmpty) _dragged = null;
     _set(
       kept == null
           ? _state
@@ -191,12 +200,17 @@ class CutoutController extends ChangeNotifier {
     final before = _state.undo();
     final step = before.current!;
     _set(_state.copyWith(busy: true));
-    final object = await _cut(step.mask, step.selection);
-    if (run != _run) {
-      object?.dispose();
-      return;
+    try {
+      final object = await _cut(step.mask, step.selection);
+      if (run != _run) {
+        object?.dispose();
+        return;
+      }
+      _replaceObject(object ?? _object!, before);
+    } catch (e) {
+      if (run != _run) return;
+      _set(_state.copyWith(busy: false, notice: _failed(_reason(e))));
     }
-    _replaceObject(object ?? _object!, before);
   }
 
   /// Puts the object down and forgets the selection.
@@ -250,7 +264,7 @@ class CutoutController extends ChangeNotifier {
   void _letGo() {
     _run++;
     _cutting = false;
-    _wanted = null;
+    _wanted.clear();
     _dragged = null;
     _kept = null;
     final object = _object;

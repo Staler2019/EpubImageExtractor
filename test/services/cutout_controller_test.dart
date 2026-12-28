@@ -31,6 +31,38 @@ class SlowRenderer extends CutoutRenderer {
   }
 }
 
+/// Holds each cut until its gate opens, or fails it.
+class GatedRenderer extends CutoutRenderer {
+  bool gated = false;
+  Object? error;
+  final gates = <Completer<void>>[];
+
+  /// Opens gate [i] once the cut has reached it.
+  Future<void> open(int i) async {
+    while (gates.length <= i) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    gates[i].complete();
+  }
+
+  @override
+  Future<CutoutObject?> cut(
+    ConfidenceMask mask, {
+    required double cut,
+    required double halfWidth,
+    required Iterable<SelectionPoint> seeds,
+  }) async {
+    if (gated) {
+      final gate = Completer<void>();
+      gates.add(gate);
+      await gate.future;
+    }
+    final e = error;
+    if (e != null) throw e;
+    return super.cut(mask, cut: cut, halfWidth: halfWidth, seeds: seeds);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -236,6 +268,80 @@ void main() {
       expect(c.object, same(before));
       expect(c.state.steps, hasLength(1));
       expect(c.area, closeTo(80, 1e-9));
+    });
+  });
+
+  group('overlapping or failing cuts', () {
+    late GatedRenderer renderer;
+    setUp(() async {
+      renderer = GatedRenderer();
+      c = CutoutController(engine: engine, renderer: renderer);
+      await c.checkSupport();
+      await lift();
+    });
+
+    test('(u) two quick drags are two steps', () async {
+      renderer.gated = true;
+      final first = c.dragArea(40);
+      final rest = [c.endArea(40), c.dragArea(60), c.endArea(60)];
+      renderer.gated = false;
+      await renderer.open(0);
+      await Future.wait([first, ...rest]);
+      expect(c.state.steps, hasLength(3));
+      expect(c.area, closeTo(60, 1e-9));
+    });
+
+    test('(v) no undo under a second drag; the slider goes on', () async {
+      renderer.gated = true;
+      final first = c.dragArea(40);
+      unawaited(c.endArea(40));
+      await renderer.open(0);
+      while (renderer.gates.length < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      unawaited(c.dragArea(60));
+      await renderer.open(1);
+      while (renderer.gates.length < 3) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(c.state.steps, hasLength(2), reason: 'the first drag');
+      renderer.gated = false;
+      await c.undo();
+      expect(c.state.steps, hasLength(2), reason: 'the slider is held');
+      await renderer.open(2);
+      await first;
+      await c.endArea(60);
+      expect(c.state.steps, hasLength(3));
+      await c.endArea(30);
+      expect(c.state.steps, hasLength(4));
+    });
+
+    test('(w) an undo that fails says so and changes nothing', () async {
+      await c.tap(right);
+      final object = c.object;
+      renderer.error = StateError('broken');
+      await c.undo();
+      expect(c.state.busy, isFalse);
+      expect(c.state.steps, hasLength(2));
+      expect(c.object, same(object));
+      expect(c.state.notice!.isError, isTrue);
+      renderer.error = null;
+      await c.undo();
+      expect(c.state.steps, hasLength(1));
+    });
+
+    test('(x) a drag that fails says so and lets go of the slider', () async {
+      final area = c.area;
+      renderer.error = StateError('broken');
+      await c.endArea(30);
+      expect(c.area, area);
+      expect(c.state.steps, hasLength(1));
+      expect(c.state.notice!.isError, isTrue);
+      renderer.error = null;
+      await c.tap(right);
+      expect(c.state.steps, hasLength(2));
+      await c.endArea(30);
+      expect(c.state.steps, hasLength(3));
     });
   });
 

@@ -378,6 +378,8 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     }
     // The rest of this touch does nothing more.
     _spoilTap();
+    // A pull at the edge may have begun to turn the page.
+    _putBack();
     _mode = GestureMode.inert;
     _tapMode = PointMode.include;
     _barsHeight = _barsKey.currentContext?.size?.height ?? 0;
