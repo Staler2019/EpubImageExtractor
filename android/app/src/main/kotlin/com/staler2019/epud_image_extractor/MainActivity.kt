@@ -16,6 +16,7 @@ class MainActivity : FlutterActivity() {
 
     private var pendingFilePath: String? = null
     private var fileOpenerMethodChannel: MethodChannel? = null
+    private var segmentationChannel: SegmentationChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -48,6 +49,14 @@ class MainActivity : FlutterActivity() {
         }
 
         ApkInstallerChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        segmentationChannel =
+            SegmentationChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        segmentationChannel?.dispose()
+        segmentationChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
