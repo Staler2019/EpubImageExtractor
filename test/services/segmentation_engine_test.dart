@@ -164,13 +164,14 @@ void main() {
     });
 
     test('(n) passes on the native state, afresh each time', () async {
-      final answers = ['needed', 'given', 'notNeeded'];
+      final answers = ['needed', 'given', 'withdrawalUnsaved', 'notNeeded'];
       answer((_) => answers.removeAt(0));
       final engine = asking();
       expect(await engine.consent(), SegmentationConsent.needed);
       expect(await engine.consent(), SegmentationConsent.given);
+      expect(await engine.consent(), SegmentationConsent.withdrawalUnsaved);
       expect(await engine.consent(), SegmentationConsent.notNeeded);
-      expect(calls.map((c) => c.method), ['consent', 'consent', 'consent']);
+      expect(calls.map((c) => c.method).toSet(), {'consent'});
     });
 
     test('(o) without a clear answer consent is needed', () async {

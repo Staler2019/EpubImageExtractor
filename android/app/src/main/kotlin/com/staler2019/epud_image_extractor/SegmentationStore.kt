@@ -41,6 +41,10 @@ class SegmentationStore(dir: File, private val versionCode: Int) {
         return consent.delete() || !consent.exists()
     }
 
+    /** Whether the consent would come back with a restart, though withdrawn. */
+    val isWithdrawalUnsaved: Boolean
+        @Synchronized get() = withdrawn && consent.exists()
+
     /** Whether the GPU failed in this version of the app. */
     val isGpuOff: Boolean
         @Synchronized get() = read(gpuOff) == versionCode.toString()

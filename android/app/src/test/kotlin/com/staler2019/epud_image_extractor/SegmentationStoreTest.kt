@@ -83,9 +83,20 @@ class SegmentationStoreTest {
             assertFalse(store.withdrawConsent())
             assertTrue(consentFile.exists())
             assertFalse(store.hasConsent)
+            assertTrue(store.isWithdrawalUnsaved)
         } finally {
             dir.setWritable(true)
         }
+        assertTrue(store.withdrawConsent())
+        assertFalse(store.isWithdrawalUnsaved)
+    }
+
+    @Test
+    fun `only a failed withdrawal is unsaved`() {
+        val store = store()
+        assertFalse(store.isWithdrawalUnsaved)
+        store.grantConsent()
+        assertFalse(store.isWithdrawalUnsaved)
     }
 
     @Test

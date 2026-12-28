@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../models/segmentation_consent.dart';
 import '../services/segmentation_engine.dart';
 
 /// Shows a message to the user, in red when [isError].
@@ -56,11 +55,8 @@ Future<void> showCutoutAbout(
   if (!context.mounted) return;
   final withdraw = await showDialog<bool>(
     context: context,
-    builder: (_) => _AboutDialog(
-      engine: engine,
-      say: say,
-      isGiven: consent == SegmentationConsent.given,
-    ),
+    builder: (_) =>
+        _AboutDialog(engine: engine, say: say, isGiven: consent.canWithdraw),
   );
   if (withdraw != true) return;
   onWithdraw?.call();

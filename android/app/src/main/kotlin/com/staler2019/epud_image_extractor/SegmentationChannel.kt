@@ -55,7 +55,13 @@ class SegmentationChannel(
                 session.release()
                 result.success(null)
             }
-            "consent" -> result.success(if (client.hasConsent) "given" else "needed")
+            "consent" -> result.success(
+                when {
+                    client.hasConsent -> "given"
+                    client.isWithdrawalUnsaved -> "withdrawalUnsaved"
+                    else -> "needed"
+                },
+            )
             "grantConsent" -> result.success(client.grantConsent())
             "withdrawConsent" -> client.withdrawConsent {
                 result.success(mapOf("saved" to it.saved, "ended" to it.ended))

@@ -14,8 +14,11 @@ interface SegmentationConnector {
     /** Starts the process and binds to it; null when that is refused. */
     fun connect(listener: Listener): SegmentationConnection?
 
-    /** Ends a process that an earlier run of the app left behind. */
-    fun endLeftovers()
+    /**
+     * Ends every process there is, bound or not. [result] tells whether they
+     * are gone within two seconds.
+     */
+    fun endLeftovers(result: (Boolean) -> Unit)
 
     /** Whether the process of [connection] died in native code. */
     fun crashedNatively(connection: SegmentationConnection): Boolean
@@ -97,8 +100,10 @@ class SegmentationClient(
     /** Whether the user agreed to the notice as it reads now. */
     val hasConsent get() = store.hasConsent
 
+    val isWithdrawalUnsaved get() = store.isWithdrawalUnsaved
+
     init {
-        if (!store.hasConsent) connector.endLeftovers()
+        if (!store.hasConsent) connector.endLeftovers {}
     }
 
     fun openSession(): Session = Session(sessions.size + 1).also { sessions += it }
@@ -146,16 +151,20 @@ class SegmentationClient(
     fun grantConsent(): Boolean = store.grantConsent()
 
     /**
-     * Forgets the consent and ends the process. [result] comes once the process
-     * is gone, or after two seconds.
+     * Forgets the consent and ends the process, and any that is left over.
+     * [result] comes once all are gone, or after two seconds.
      */
     fun withdrawConsent(result: (Withdrawal) -> Unit) {
         val saved = store.withdrawConsent()
         val unanswered = listOfNotNull(running) + waiting
         waiting.clear()
-        val hadProcess = link != null || ending != null
-        end { ended -> result(Withdrawal(saved, ended)) }
-        if (!hadProcess) connector.endLeftovers()
+        val ends = mutableListOf<Boolean>()
+        val report = { ended: Boolean ->
+            ends += ended
+            if (ends.size == 2) result(Withdrawal(saved, ends.all { it }))
+        }
+        end(report)
+        connector.endLeftovers(report)
         running?.let(::finish)
         unanswered.forEach { it.reply(NO_CONSENT) }
     }
@@ -357,6 +366,7 @@ class SegmentationClient(
             }
             if (link !== this) return
             link = null
+            idle?.cancel()
             val dead = connection!!
             if (running == null) return
             if (gpu) {

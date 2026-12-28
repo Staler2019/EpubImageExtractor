@@ -220,7 +220,59 @@ class SegmentationClientTest {
 
         assertEquals(listOf(Withdrawal(saved = true, ended = true)), results)
         assertEquals(1, connector.connections.size)
-        assertEquals(0, connector.leftoversEnded)
+    }
+
+    @Test
+    fun `withdrawing after the idle close waits for the kept process`() {
+        val a = Viewer()
+        a.load()
+        a.segment()
+        process.answerAll()
+        a.session.release()
+        clock.advance(30_000)
+        process.done()
+        connector.holdsLeftovers = true
+        val results = mutableListOf<Withdrawal>()
+
+        client.withdrawConsent { results += it }
+        assertEquals(1, connector.leftoversEnded)
+        assertEquals(emptyList<Withdrawal>(), results)
+        connector.tellLeftovers(false)
+
+        assertEquals(listOf(Withdrawal(saved = true, ended = false)), results)
+    }
+
+    @Test
+    fun `an older process that lives on is reported too`() {
+        val a = Viewer()
+        a.load()
+        a.segment()
+        process.ready()
+        clock.advance(8_000 + 2_000)
+        assertEquals(2, connector.connections.size)
+        process.answerAll()
+        connector.holdsLeftovers = true
+        val results = mutableListOf<Withdrawal>()
+
+        client.withdrawConsent { results += it }
+        connector.tellLeftovers(false)
+        assertEquals(emptyList<Withdrawal>(), results)
+        process.die()
+
+        assertEquals(listOf(Withdrawal(saved = true, ended = false)), results)
+    }
+
+    @Test
+    fun `a process that dies while idle is not started to close`() {
+        val a = Viewer()
+        a.load()
+        a.segment()
+        process.answerAll()
+        a.session.release()
+        process.die()
+        clock.advance(30_000)
+
+        assertEquals(1, connector.connections.size)
     }
 
     @Test
@@ -772,8 +824,14 @@ class SegmentationClientTest {
             return FakeConnection(listener).also { connections += it }
         }
 
-        override fun endLeftovers() {
+        var holdsLeftovers = false
+        private var leftovers: ((Boolean) -> Unit)? = null
+
+        fun tellLeftovers(gone: Boolean) = leftovers!!(gone)
+
+        override fun endLeftovers(result: (Boolean) -> Unit) {
             leftoversEnded++
+            if (holdsLeftovers) leftovers = result else result(true)
         }
 
         override fun crashedNatively(connection: SegmentationConnection) = crashed

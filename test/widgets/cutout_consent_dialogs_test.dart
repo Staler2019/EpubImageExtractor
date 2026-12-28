@@ -234,5 +234,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(said, [('撤回沒有存下，重開 App 後同意會恢復。請再試一次。', true)]);
     });
+
+    testWidgets('(m) and can be tried again', (tester) async {
+      engine.consentState = SegmentationConsent.withdrawalUnsaved;
+      await openAbout(tester);
+      expect(find.text(_withdrawing), findsOneWidget);
+      await tester.tap(find.text('撤回同意'));
+      await tester.pumpAndSettle();
+      expect(engine.withdrawals, 1);
+      expect(said, isEmpty);
+    });
   });
 }

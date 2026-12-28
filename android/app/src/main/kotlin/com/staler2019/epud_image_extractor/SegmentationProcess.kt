@@ -46,11 +46,27 @@ class SegmentationProcess(private val context: Context) : SegmentationConnector 
         return null
     }
 
-    override fun endLeftovers() {
-        // Null when the system does not tell; there is nothing to end then.
-        activities.runningAppProcesses
-            ?.filter { it.processName == "${context.packageName}:segmentation" }
-            ?.forEach { Process.killProcess(it.pid) }
+    override fun endLeftovers(result: (Boolean) -> Unit) {
+        val pids = running()
+        pids?.forEach(Process::killProcess)
+        awaitEnd(pids, LEFTOVER_CHECKS, result)
+    }
+
+    /** Null when the system does not tell. */
+    private fun running(): Set<Int>? = activities.runningAppProcesses
+        ?.filter { it.processName == "${context.packageName}:segmentation" }
+        ?.map { it.pid }
+        ?.toSet()
+
+    /** Not knowing which processes run is no proof that [pids] are gone. */
+    private fun awaitEnd(pids: Set<Int>?, checks: Int, result: (Boolean) -> Unit) {
+        val left = if (pids?.isEmpty() == true) pids else running()
+        when {
+            pids == null || left == null -> result(false)
+            left.none { it in pids } -> result(true)
+            checks == 0 -> result(false)
+            else -> main.postDelayed({ awaitEnd(pids, checks - 1, result) }, LEFTOVER_MILLIS)
+        }
     }
 
     override fun crashedNatively(connection: SegmentationConnection): Boolean {
@@ -107,7 +123,7 @@ class SegmentationProcess(private val context: Context) : SegmentationConnector 
                 Process.killProcess(pid)
             } else {
                 // Not connected yet, so it was never asked to load a model.
-                endLeftovers()
+                endLeftovers {}
                 main.post(::died)
             }
         }
@@ -212,6 +228,10 @@ class SegmentationProcess(private val context: Context) : SegmentationConnector 
 
     private companion object {
         const val TAG = "Segmentation"
+
+        /** Together the two seconds a process has to end. */
+        const val LEFTOVER_CHECKS = 20
+        const val LEFTOVER_MILLIS = 100L
 
         /** The client numbers its requests from 1. */
         const val CONNECT_ID = 0

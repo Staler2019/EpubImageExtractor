@@ -629,6 +629,15 @@ void main() {
       expect(notice, findsNothing);
     });
 
+    testWidgets('(am) a withdrawal that was not saved asks again too', (
+      tester,
+    ) async {
+      engine.consentState = SegmentationConsent.withdrawalUnsaved;
+      await openViewer(tester);
+      await ask(tester);
+      expect(engine.loads, 0);
+    });
+
     testWidgets('(ab) once given, it is not asked again', (tester) async {
       engine.consentState = SegmentationConsent.given;
       await openViewer(tester);

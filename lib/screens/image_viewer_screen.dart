@@ -406,7 +406,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     final consent = await engine.consent();
     if (!identical(_pending, pending)) return;
     _hasAbout = consent != SegmentationConsent.notNeeded;
-    if (consent == SegmentationConsent.needed) {
+    if (consent.mustAsk) {
       // Taken away, the notice answers no; there is nothing left to drop.
       final agreed = await _showNotice(pending);
       if (!agreed) {
