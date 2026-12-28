@@ -60,6 +60,11 @@
                 <data android:scheme="file" android:mimeType="application/epub+zip"/>
             </intent-filter>
         </activity>
+        <!-- Object cutout: MediaPipe in a process the app can end -->
+        <service
+            android:name=".SegmentationService"
+            android:exported="false"
+            android:process=":segmentation" />
         <!-- In-app updater: PackageInstaller session result (explicit PendingIntent only) -->
         <receiver
             android:name=".InstallStatusReceiver"
