@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:epud_image_extractor/models/confidence_mask.dart';
 import 'package:epud_image_extractor/models/cutout_selection.dart';
+import 'package:epud_image_extractor/models/segmentation_consent.dart';
 import 'package:epud_image_extractor/services/segmentation_engine.dart';
 
 /// A [w] x [h] picture: red left half, green right half.
@@ -90,4 +91,39 @@ class FakeSegmentationEngine extends SegmentationEngine {
 
   @override
   Future<void> release() async => releases++;
+
+  SegmentationConsent consentState = SegmentationConsent.notNeeded;
+  int grants = 0;
+  int withdrawals = 0;
+  int pages = 0;
+
+  /// Whether [grantConsent] works; may be held back.
+  FutureOr<bool> granting = true;
+
+  ConsentWithdrawal withdrawal = (saved: true, ended: true);
+  bool hasBrowser = true;
+
+  @override
+  Future<SegmentationConsent> consent() async => consentState;
+
+  @override
+  Future<bool> grantConsent() async {
+    grants++;
+    final granted = await granting;
+    if (granted) consentState = SegmentationConsent.given;
+    return granted;
+  }
+
+  @override
+  Future<ConsentWithdrawal> withdrawConsent() async {
+    withdrawals++;
+    consentState = SegmentationConsent.needed;
+    return withdrawal;
+  }
+
+  @override
+  Future<bool> openPrivacyPage() async {
+    pages++;
+    return hasBrowser;
+  }
 }
