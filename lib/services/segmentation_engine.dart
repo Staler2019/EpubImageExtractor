@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../models/confidence_mask.dart';
 import '../models/cutout_selection.dart';
+import '../models/segmentation_consent.dart';
 
 const _channel = MethodChannel(
   'com.staler2019.epud_image_extractor/segmentation',
@@ -22,6 +23,13 @@ class EngineTraits {
     firstCut: 0.4,
     addTapCut: 0.4,
     halfWidth: 0.15,
+  );
+
+  /// MediaPipe's interactive segmenter (Android 9+).
+  static const mediaPipe = EngineTraits(
+    firstCut: 0.18,
+    addTapCut: 0.5,
+    halfWidth: 0.1,
   );
 
   /// The cut after the long press.
@@ -61,6 +69,25 @@ abstract class SegmentationEngine {
 
   /// Lets go of the current picture. Never throws.
   Future<void> release();
+
+  /// Whether the user has to agree before [load] and [segment] work; both fail
+  /// with the code [noConsent] until then. Never throws.
+  Future<SegmentationConsent> consent() async => SegmentationConsent.notNeeded;
+
+  /// Records that the user agreed to the notice. Returns whether that was
+  /// saved; the consent does not count otherwise. Never throws.
+  Future<bool> grantConsent() async => true;
+
+  /// Forgets the consent and ends the engine. Never throws.
+  Future<ConsentWithdrawal> withdrawConsent() async =>
+      (saved: true, ended: true);
+
+  /// Opens the engine maker's privacy page. Returns whether an app took it.
+  /// Never throws.
+  Future<bool> openPrivacyPage() async => false;
+
+  /// The error code of work refused for lack of consent.
+  static const noConsent = 'NO_CONSENT';
 }
 
 /// The engine behind the `segmentation` channel (`SegmentationChannel.swift`).
@@ -124,6 +151,51 @@ class MethodChannelSegmentationEngine extends SegmentationEngine {
       // Nothing was loaded.
     } on PlatformException {
       // The next load replaces the picture anyway.
+    }
+  }
+}
+
+/// The engine behind the `segmentation` channel on Android
+/// (`SegmentationChannel.kt`), which reports its use to Google.
+class ConsentingSegmentationEngine extends MethodChannelSegmentationEngine {
+  ConsentingSegmentationEngine(super.traits);
+
+  @override
+  Future<SegmentationConsent> consent() async {
+    try {
+      final answer = await _channel.invokeMethod<String>('consent');
+      return SegmentationConsent.values.asNameMap()[answer] ??
+          SegmentationConsent.needed;
+    } on MissingPluginException {
+      return SegmentationConsent.notNeeded;
+    } on PlatformException {
+      return SegmentationConsent.needed;
+    }
+  }
+
+  @override
+  Future<bool> grantConsent() => _succeeds('grantConsent');
+
+  @override
+  Future<ConsentWithdrawal> withdrawConsent() async {
+    try {
+      final answer = await _channel.invokeMapMethod<String, Object?>(
+        'withdrawConsent',
+      );
+      return (saved: answer?['saved'] == true, ended: answer?['ended'] == true);
+    } on PlatformException {
+      return (saved: false, ended: false);
+    }
+  }
+
+  @override
+  Future<bool> openPrivacyPage() => _succeeds('openPrivacyPage');
+
+  Future<bool> _succeeds(String method) async {
+    try {
+      return await _channel.invokeMethod<bool>(method) ?? false;
+    } on PlatformException {
+      return false;
     }
   }
 }

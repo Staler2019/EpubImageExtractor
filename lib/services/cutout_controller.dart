@@ -94,6 +94,7 @@ class CutoutController extends ChangeNotifier {
       notice = const CutoutNotice.notFound();
     } catch (e) {
       if (run != _run) return;
+      if (_isWithdrawn(e)) return close();
       notice = _failed(_reason(e));
     }
     _letGo();
@@ -125,6 +126,7 @@ class CutoutController extends ChangeNotifier {
       notice = const CutoutNotice.notFound();
     } catch (e) {
       if (run != _run) return;
+      if (_isWithdrawn(e)) return close();
       notice = _failed(_reason(e));
     }
     _set(_state.copyWith(busy: false, notice: notice));
@@ -275,6 +277,10 @@ class CutoutController extends ChangeNotifier {
     picture?.dispose();
     unawaited(_engine.release());
   }
+
+  /// Whether the user took the consent back: that needs no explanation.
+  static bool _isWithdrawn(Object error) =>
+      error is PlatformException && error.code == SegmentationEngine.noConsent;
 
   static CutoutNotice _failed(String reason) =>
       CutoutNotice.error('Failed to cut out object: $reason');

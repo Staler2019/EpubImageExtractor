@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/cutout_selection.dart';
+import 'package:epud_image_extractor/models/segmentation_consent.dart';
 import 'package:epud_image_extractor/services/segmentation_engine.dart';
 
 const _channel = MethodChannel(
@@ -133,6 +134,85 @@ void main() {
       expect(() => engine.load(Uint8List(4), 1, 1), throwsUnsupportedError);
       expect(() => engine.segment(const []), throwsUnsupportedError);
       await engine.release();
+    });
+  });
+
+  group('consent', () {
+    SegmentationEngine asking() =>
+        ConsentingSegmentationEngine(EngineTraits.mediaPipe);
+
+    test('(l) the MediaPipe cuts', () {
+      const t = EngineTraits.mediaPipe;
+      expect([t.firstCut, t.addTapCut, t.halfWidth], [0.18, 0.5, 0.1]);
+    });
+
+    test('(m) the Mac needs none and is never asked for it', () async {
+      answer((_) => 'needed');
+      final engine = mac();
+      expect(await engine.consent(), SegmentationConsent.notNeeded);
+      expect(await engine.grantConsent(), isTrue);
+      expect(await engine.withdrawConsent(), (saved: true, ended: true));
+      expect(await engine.openPrivacyPage(), isFalse);
+      expect(calls, isEmpty);
+    });
+
+    test('(n) passes on the native state, afresh each time', () async {
+      final answers = ['needed', 'given', 'notNeeded'];
+      answer((_) => answers.removeAt(0));
+      final engine = asking();
+      expect(await engine.consent(), SegmentationConsent.needed);
+      expect(await engine.consent(), SegmentationConsent.given);
+      expect(await engine.consent(), SegmentationConsent.notNeeded);
+      expect(calls.map((c) => c.method), ['consent', 'consent', 'consent']);
+    });
+
+    test('(o) without a clear answer consent is needed', () async {
+      for (final bad in <Object?>[null, 'yes']) {
+        answer((_) => bad);
+        expect(await asking().consent(), SegmentationConsent.needed);
+      }
+      answer((_) => throw PlatformException(code: 'x'));
+      expect(await asking().consent(), SegmentationConsent.needed);
+    });
+
+    test('(p) without a native side none is needed', () async {
+      expect(await asking().consent(), SegmentationConsent.notNeeded);
+    });
+
+    test('(q) granting tells whether it was saved', () async {
+      answer((_) => true);
+      expect(await asking().grantConsent(), isTrue);
+      expect(calls.single.method, 'grantConsent');
+      answer((_) => false);
+      expect(await asking().grantConsent(), isFalse);
+      answer((_) => null);
+      expect(await asking().grantConsent(), isFalse);
+      answer((_) => throw PlatformException(code: 'x'));
+      expect(await asking().grantConsent(), isFalse);
+    });
+
+    test('(r) withdrawing tells what worked', () async {
+      answer((_) => {'saved': true, 'ended': false});
+      expect(await asking().withdrawConsent(), (saved: true, ended: false));
+      expect(calls.single.method, 'withdrawConsent');
+      answer((_) => {'saved': false, 'ended': true});
+      expect(await asking().withdrawConsent(), (saved: false, ended: true));
+    });
+
+    test('(s) a withdrawal without an answer did not work', () async {
+      const failed = (saved: false, ended: false);
+      answer((_) => null);
+      expect(await asking().withdrawConsent(), failed);
+      answer((_) => throw PlatformException(code: 'x'));
+      expect(await asking().withdrawConsent(), failed);
+    });
+
+    test('(t) the privacy page tells whether it opened', () async {
+      answer((_) => true);
+      expect(await asking().openPrivacyPage(), isTrue);
+      expect(calls.single.method, 'openPrivacyPage');
+      answer((_) => throw PlatformException(code: 'x'));
+      expect(await asking().openPrivacyPage(), isFalse);
     });
   });
 }

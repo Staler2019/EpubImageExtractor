@@ -137,6 +137,22 @@ void main() {
       expect(engine.loads, 1);
     });
 
+    test('(y) consent gone: back to idle without a word', () async {
+      final gone = PlatformException(code: 'NO_CONSENT', message: 'No consent');
+      engine.loadError = gone;
+      await lift();
+      expect(c.state.status, CutoutStatus.idle);
+      expect(c.state.notice, isNull);
+      expect(c.picture, isNull);
+
+      engine.loadError = null;
+      engine.answer = (_) => throw gone;
+      await lift();
+      expect(c.state.status, CutoutStatus.idle);
+      expect(c.state.notice, isNull);
+      expect(engine.releases, 2);
+    });
+
     test('(g) a result that comes after close is dropped', () async {
       final late = Completer<ConfidenceMask?>();
       engine.answer = (_) => late.future;
@@ -160,6 +176,16 @@ void main() {
       expect(engine.asked.last, [left, right]);
       expect(c.area, closeTo(50, 1e-9));
       expect(c.object!.bounds.left, 0.5);
+    });
+
+    test('(z) consent gone: the object goes without a word', () async {
+      await lift();
+      engine.answer = (_) => throw PlatformException(code: 'NO_CONSENT');
+      await c.tap(right);
+      expect(c.state.status, CutoutStatus.idle);
+      expect(c.state.notice, isNull);
+      expect(c.object, isNull);
+      expect(engine.releases, 1);
     });
 
     test('(i) an error keeps the lifted object and tells why', () async {
