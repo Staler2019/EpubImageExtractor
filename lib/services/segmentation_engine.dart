@@ -52,6 +52,9 @@ abstract class SegmentationEngine {
         TargetPlatform.macOS => MethodChannelSegmentationEngine(
           EngineTraits.apple,
         ),
+        TargetPlatform.android => ConsentingSegmentationEngine(
+          EngineTraits.mediaPipe,
+        ),
         _ => const UnsupportedSegmentationEngine(),
       };
 

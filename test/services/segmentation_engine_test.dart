@@ -40,9 +40,16 @@ void main() {
       expect(engine.traits.halfWidth, 0.15);
     });
 
+    test('(u) Android gets the engine that asks, with its cuts', () {
+      final engine = SegmentationEngine.forPlatform(TargetPlatform.android);
+      expect(engine, isA<ConsentingSegmentationEngine>());
+      expect(engine.traits, same(EngineTraits.mediaPipe));
+      expect(mac(), isNot(isA<ConsentingSegmentationEngine>()));
+    });
+
     test('(b) every other platform is unsupported', () async {
       for (final p in TargetPlatform.values) {
-        if (p == TargetPlatform.macOS) continue;
+        if (p == TargetPlatform.macOS || p == TargetPlatform.android) continue;
         final engine = SegmentationEngine.forPlatform(p);
         expect(engine, isA<UnsupportedSegmentationEngine>(), reason: '$p');
         expect(await engine.isSupported(), isFalse, reason: '$p');

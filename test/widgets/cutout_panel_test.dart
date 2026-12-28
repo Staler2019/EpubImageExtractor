@@ -16,6 +16,7 @@ void main() {
     bool analysing = false,
     bool canUndo = true,
     bool canSave = true,
+    bool about = false,
     PointMode mode = PointMode.include,
     double area = 60,
   }) async {
@@ -36,6 +37,7 @@ void main() {
               onMode: (m) => log.add(m.name),
               onArea: (v) => log.add('area'),
               onAreaEnd: (v) => log.add('end'),
+              onAbout: about ? () => log.add('about') : null,
               onUndo: canUndo ? () => log.add('undo') : null,
               onClose: () => log.add('close'),
               onSave: canSave ? () => log.add('save') : null,
@@ -72,6 +74,42 @@ void main() {
     await pump(tester, width: 599);
     expect(height(tester), 200);
   });
+
+  testWidgets(
+    '(i) About stands left of Undo, where there is something to tell',
+    (tester) async {
+      final about = find.byTooltip('About cutout');
+      await pump(tester);
+      expect(about, findsNothing);
+      for (final width in [390.0, 800.0]) {
+        await pump(tester, width: width, about: true);
+        expect(dy(tester, about), dy(tester, find.byTooltip('Undo')));
+        expect(
+          tester.getCenter(find.byTooltip('Undo')).dx -
+              tester.getCenter(about).dx,
+          48,
+        );
+        await tester.tap(about);
+      }
+      expect(log, ['about', 'about']);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets('(j) About works while the object is looked for', (tester) async {
+    await pump(tester, about: true, analysing: true);
+    await tester.tap(find.byTooltip('About cutout'));
+    expect(log, ['about']);
+  });
+
+  testWidgets('(k) fits the narrowest phone with About', (tester) async {
+    await pump(tester, width: 320, about: true);
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getRect(find.byTooltip('Undo')).right,
+      lessThanOrEqualTo(320),
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('(c) covers the bars below: at least minHeight, actions last', (
     tester,

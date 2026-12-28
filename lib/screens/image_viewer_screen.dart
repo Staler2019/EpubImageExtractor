@@ -12,6 +12,7 @@ import 'package:path/path.dart' as path;
 import '../models/book_model.dart';
 import '../models/cutout_selection.dart';
 import '../models/cutout_state.dart';
+import '../models/segmentation_consent.dart';
 import '../repositories/epub_repository.dart';
 import '../services/cutout_controller.dart';
 import '../services/directory_selector.dart';
@@ -20,6 +21,7 @@ import '../utils/cutout_hit.dart';
 import '../utils/file_saver.dart';
 import '../utils/hero_rect.dart';
 import '../utils/viewer_gesture_logic.dart';
+import '../widgets/cutout_consent_dialogs.dart';
 import '../widgets/cutout_layer.dart';
 import '../widgets/cutout_panel.dart';
 
@@ -162,6 +164,12 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   bool _savingCutout = false;
   final _barsKey = GlobalKey();
 
+  /// The press waiting for the user's consent; at most one.
+  _PendingCutout? _pending;
+
+  /// Whether the engine sends something that the user can read about.
+  bool _hasAbout = false;
+
   /// The height of the bottom bars, which the cutout panel covers.
   double _barsHeight = 0;
 
@@ -202,6 +210,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   void dispose() {
     widget.probe?._detach(this);
     _press?.cancel();
+    _dropPending();
     _cutout
       ..removeListener(_onCutout)
       ..dispose();
@@ -229,6 +238,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     if (_index >= widget.images.length ||
         !identical(widget.images[_index].data, oldWidget.images[_index].data)) {
       _cutout.close();
+      _dropPending();
     }
   }
 
@@ -344,7 +354,9 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   // ---- cutout -------------------------------------------------------------
 
   void _onLongPress(Offset at) {
-    if (!_cutout.supported || _cutout.state.isActive) return;
+    if (!_cutout.supported || _cutout.state.isActive || _pending != null) {
+      return;
+    }
     final image = widget.images[_index];
     final stream = MemoryImage(
       image.data,
@@ -384,8 +396,73 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     _tapMode = PointMode.include;
     _barsHeight = _barsKey.currentContext?.size?.height ?? 0;
     unawaited(Feedback.forLongPress(context));
-    unawaited(_cutout.start(picture, SelectionPoint.include(p.x, p.y)));
+    unawaited(_askThenCut(picture, SelectionPoint.include(p.x, p.y)));
   }
+
+  /// Starts the cutout, after the notice if the engine needs consent.
+  Future<void> _askThenCut(ui.Image picture, SelectionPoint pressed) async {
+    final engine = widget.segmentationEngine;
+    final pending = _pending = _PendingCutout(picture);
+    final consent = await engine.consent();
+    if (!identical(_pending, pending)) return;
+    _hasAbout = consent != SegmentationConsent.notNeeded;
+    if (consent == SegmentationConsent.needed) {
+      // Taken away, the notice answers no; there is nothing left to drop.
+      final agreed = await _showNotice(pending);
+      if (!agreed) {
+        _dropPending();
+        return;
+      }
+      final granted = await engine.grantConsent();
+      if (!identical(_pending, pending)) return;
+      if (!granted) {
+        _dropPending();
+        _say('同意沒有存下，所以沒有開始摳圖。請再試一次。', isError: true);
+        return;
+      }
+    }
+    _pending = null;
+    await _cutout.start(picture, pressed);
+  }
+
+  Future<bool> _showNotice(_PendingCutout pending) async {
+    // Below the viewer's own theme.
+    final context = _messenger.currentContext!;
+    final navigator = Navigator.of(context);
+    final route = DialogRoute<bool>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      builder: (_) =>
+          CutoutConsentDialog(engine: widget.segmentationEngine, say: _say),
+    );
+    pending.route = route;
+    return await navigator.push(route) ?? false;
+  }
+
+  /// Forgets the press waiting for consent, and takes its notice away.
+  void _dropPending() {
+    final pending = _pending;
+    if (pending == null) return;
+    _pending = null;
+    pending.picture.dispose();
+    final route = pending.route;
+    if (route == null) return;
+    // This may run in the middle of a build, or as the viewer is disposed.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => route.navigator?.removeRoute(route),
+    );
+  }
+
+  void _openAbout() => unawaited(
+    showCutoutAbout(
+      _messenger.currentContext!,
+      engine: widget.segmentationEngine,
+      say: _say,
+      onWithdraw: () {
+        if (mounted) _cutout.close();
+      },
+    ),
+  );
 
   void _addCutoutPoint(Offset at) {
     final picture = _cutout.picture!;
@@ -420,6 +497,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   void _setIndex(int i, {bool notify = true}) {
     if (i == _index) return;
     _cutout.close();
+    _dropPending();
     setState(() {
       _index = i;
       _scale = 1;
@@ -774,6 +852,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
               onMode: (m) => setState(() => _tapMode = m),
               onArea: _cutout.dragArea,
               onAreaEnd: _cutout.endArea,
+              onAbout: _hasAbout ? _openAbout : null,
               onUndo: state.canUndo ? _cutout.undo : null,
               onClose: _cutout.close,
               onSave: state.busy || _savingCutout ? null : _saveCutout,
@@ -1050,4 +1129,14 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       _showError('Failed to save image: $e');
     }
   }
+}
+
+/// A long press that waits for the user's consent.
+class _PendingCutout {
+  _PendingCutout(this.picture);
+
+  final ui.Image picture;
+
+  /// The notice, once it is shown.
+  Route<bool>? route;
 }

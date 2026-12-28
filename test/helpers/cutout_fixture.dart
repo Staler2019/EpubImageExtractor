@@ -93,6 +93,10 @@ class FakeSegmentationEngine extends SegmentationEngine {
   Future<void> release() async => releases++;
 
   SegmentationConsent consentState = SegmentationConsent.notNeeded;
+
+  /// Holds the answer of [consent] back.
+  Future<void>? asking;
+
   int grants = 0;
   int withdrawals = 0;
   int pages = 0;
@@ -104,7 +108,10 @@ class FakeSegmentationEngine extends SegmentationEngine {
   bool hasBrowser = true;
 
   @override
-  Future<SegmentationConsent> consent() async => consentState;
+  Future<SegmentationConsent> consent() async {
+    await asking;
+    return consentState;
+  }
 
   @override
   Future<bool> grantConsent() async {

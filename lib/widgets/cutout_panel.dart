@@ -15,10 +15,11 @@ class CutoutPanel extends StatelessWidget {
     required this.onUndo,
     required this.onClose,
     required this.onSave,
+    this.onAbout,
     this.minHeight = 0,
   });
 
-  /// Whether the object is still looked for: only Close works.
+  /// Whether the object is still looked for: only Close and About work.
   final bool analysing;
 
   /// What the next tap on the picture does.
@@ -36,6 +37,9 @@ class CutoutPanel extends StatelessWidget {
   final VoidCallback? onUndo;
 
   final VoidCallback onClose;
+
+  /// Tells what the cutout sends; null where it sends nothing.
+  final VoidCallback? onAbout;
 
   /// Null while there is nothing to save.
   final VoidCallback? onSave;
@@ -81,6 +85,7 @@ class CutoutPanel extends StatelessWidget {
         const SizedBox(width: 24),
         Expanded(child: _areaRow(cs)),
         const SizedBox(width: 24),
+        ..._about(cs),
         _undo(cs),
       ],
     ),
@@ -94,6 +99,7 @@ class CutoutPanel extends StatelessWidget {
           Expanded(
             child: Align(alignment: Alignment.centerLeft, child: _modes()),
           ),
+          ..._about(cs),
           _undo(cs),
         ],
       ),
@@ -159,6 +165,17 @@ class CutoutPanel extends StatelessWidget {
       ),
     ),
   );
+
+  List<Widget> _about(ColorScheme cs) => [
+    if (onAbout != null)
+      IconButton(
+        color: cs.onSurface,
+        visualDensity: VisualDensity.standard,
+        icon: const Icon(Icons.info_outline),
+        tooltip: 'About cutout',
+        onPressed: onAbout,
+      ),
+  ];
 
   Widget _undo(ColorScheme cs) => IconButton(
     color: cs.onSurface,

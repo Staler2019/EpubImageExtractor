@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/models/cutout_selection.dart';
 import 'package:epud_image_extractor/models/extraction_result.dart';
+import 'package:epud_image_extractor/models/segmentation_consent.dart';
 import 'package:epud_image_extractor/providers/cutout_providers.dart';
 import 'package:epud_image_extractor/providers/epub_providers.dart';
 import 'package:epud_image_extractor/repositories/epub_repository.dart';
@@ -19,6 +20,7 @@ import 'package:epud_image_extractor/screens/home_screen.dart';
 import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
 import 'package:epud_image_extractor/services/directory_selector.dart';
 import 'package:epud_image_extractor/services/segmentation_engine.dart';
+import 'package:epud_image_extractor/widgets/cutout_consent_dialogs.dart';
 import 'package:epud_image_extractor/widgets/cutout_layer.dart';
 import 'package:epud_image_extractor/widgets/cutout_panel.dart';
 import 'package:epud_image_extractor/widgets/image_grid.dart';
@@ -578,6 +580,259 @@ void main() {
       expect(next, findsNothing);
       expect(Focus.of(tester.element(icon)).canRequestFocus, isFalse);
       semantics.dispose();
+    });
+  });
+
+  group('consent', () {
+    final notice = find.byType(CutoutConsentDialog);
+
+    setUp(() => engine.consentState = SegmentationConsent.needed);
+
+    Future<void> ask(WidgetTester tester) async {
+      await press(tester, on(tester, 0.75, 0.5));
+      await tester.pumpAndSettle();
+      expect(notice, findsOneWidget);
+    }
+
+    Future<void> agree(WidgetTester tester) async {
+      await tester.tap(find.text('同意並摳圖'));
+      await tester.pump();
+    }
+
+    /// The picture on hold, so that a test can see it being let go of.
+    Future<ui.Image> held(WidgetTester tester) async {
+      final made = <ui.Image>[];
+      final old = ui.Image.onCreate;
+      ui.Image.onCreate = made.add;
+      addTearDown(() => ui.Image.onCreate = old);
+      await ask(tester);
+      ui.Image.onCreate = old;
+      return made.where((image) => !image.debugDisposed).single;
+    }
+
+    testWidgets('(aa) asks first, then lifts what was pressed', (tester) async {
+      await openViewer(tester);
+      await ask(tester);
+      expect(panel, findsNothing);
+      expect(engine.loads, 0);
+      expect(
+        Theme.of(tester.element(find.text('使用摳圖？'))).brightness,
+        Brightness.dark,
+      );
+      await agree(tester);
+      await until(tester, () => isLifted(tester));
+      expect(engine.grants, 1);
+      expect(engine.asked, [
+        [const SelectionPoint.include(0.75, 0.5)],
+      ]);
+      await tester.pump(const Duration(seconds: 1));
+      expect(notice, findsNothing);
+    });
+
+    testWidgets('(ab) once given, it is not asked again', (tester) async {
+      engine.consentState = SegmentationConsent.given;
+      await openViewer(tester);
+      await lift(tester);
+      expect(notice, findsNothing);
+      expect(engine.grants, 0);
+    });
+
+    final refusals = <String, Future<void> Function(WidgetTester)>{
+      'the button': (t) => t.tap(find.text('不使用')),
+      'a tap beside': (t) => t.tapAt(const Offset(5, 5)),
+      'Back': (t) => t.binding.handlePopRoute(),
+    };
+    refusals.forEach((name, refuse) {
+      testWidgets('(ac) refused with $name: nothing, and asks again', (
+        tester,
+      ) async {
+        await openViewer(tester);
+        final kept = await held(tester);
+        await refuse(tester);
+        await tester.pumpAndSettle();
+        await settle(tester);
+        expect(notice, findsNothing);
+        expect(panel, findsNothing);
+        expect(viewer, findsOneWidget);
+        expect((engine.loads, engine.grants), (0, 0));
+        expect(kept.debugDisposed, isTrue);
+        expect(find.byType(SnackBar), findsNothing);
+        await ask(tester);
+      });
+    });
+
+    testWidgets('(ad) a consent that is not saved starts nothing', (
+      tester,
+    ) async {
+      engine.granting = false;
+      await openViewer(tester);
+      final kept = await held(tester);
+      await agree(tester);
+      await tester.pumpAndSettle();
+      expect(engine.loads, 0);
+      expect(panel, findsNothing);
+      expect(kept.debugDisposed, isTrue);
+      final bar = tester.widget<SnackBar>(find.byType(SnackBar));
+      expect(bar.backgroundColor, Colors.red);
+      expect(find.text('同意沒有存下，所以沒有開始摳圖。請再試一次。'), findsOneWidget);
+      await messageGone(tester);
+    });
+
+    final leaving = <String, Future<void> Function(WidgetTester)>{
+      'the viewer goes away': (t) =>
+          t.pumpWidget(const MaterialApp(home: SizedBox())),
+      'another picture is shown': (t) => openViewer(t, index: 1),
+      'another book is opened': (t) =>
+          openViewer(t, images: [picture('c.png', Uint8List.fromList(halves))]),
+    };
+    leaving.forEach((name, leave) {
+      testWidgets('(ae) the notice goes when $name', (tester) async {
+        await openViewer(tester);
+        final kept = await held(tester);
+        await leave(tester);
+        await tester.pumpAndSettle();
+        expect(notice, findsNothing);
+        expect(find.byType(ModalBarrier).hitTestable(), findsNothing);
+        expect(kept.debugDisposed, isTrue);
+        expect(panel, findsNothing);
+        expect((engine.loads, engine.grants), (0, 0));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('(ak) nothing is asked when $name before the engine tells', (
+        tester,
+      ) async {
+        final telling = Completer<void>();
+        engine.asking = telling.future;
+        await openViewer(tester);
+        await press(tester, on(tester, 0.75, 0.5));
+        await leave(tester);
+        telling.complete();
+        await settle(tester);
+        expect(notice, findsNothing);
+        expect((engine.loads, engine.grants), (0, 0));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('(af) nothing starts when $name while saving', (
+        tester,
+      ) async {
+        final saving = Completer<bool>();
+        engine.granting = saving.future;
+        await openViewer(tester);
+        final kept = await held(tester);
+        await agree(tester);
+        expect(engine.grants, 1);
+        await leave(tester);
+        await tester.pumpAndSettle();
+        saving.complete(true);
+        await settle(tester);
+        expect(engine.loads, 0);
+        expect(panel, findsNothing);
+        expect(kept.debugDisposed, isTrue);
+        expect(tester.takeException(), isNull);
+      });
+    });
+
+    testWidgets('(ag) a second press while the answer is out does nothing', (
+      tester,
+    ) async {
+      final saving = Completer<bool>();
+      engine.granting = saving.future;
+      await openViewer(tester);
+      await ask(tester);
+      await agree(tester);
+      await tester.pumpAndSettle();
+      await press(tester, on(tester, 0.25, 0.5));
+      await tester.pumpAndSettle();
+      expect(notice, findsNothing);
+      saving.complete(true);
+      await until(tester, () => isLifted(tester));
+      expect(engine.asked, [
+        [const SelectionPoint.include(0.75, 0.5)],
+      ]);
+    });
+
+    testWidgets('(ah) withdrawn from the panel, the object goes at once', (
+      tester,
+    ) async {
+      engine.consentState = SegmentationConsent.given;
+      await openViewer(tester);
+      await lift(tester);
+      await tester.tap(find.byTooltip('About cutout'));
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      await tester.tap(find.text('撤回同意'));
+      await tester.pumpAndSettle();
+      expect(engine.withdrawals, 1);
+      expect(panel, findsNothing);
+      expect(viewer, findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      await ask(tester);
+    });
+
+    testWidgets('(ai) a withdrawal that failed is told in red', (tester) async {
+      engine.consentState = SegmentationConsent.given;
+      engine.withdrawal = (saved: false, ended: true);
+      await openViewer(tester);
+      await lift(tester);
+      await tester.tap(find.byTooltip('About cutout'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('撤回同意'));
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(
+        tester.widget<SnackBar>(find.byType(SnackBar)).backgroundColor,
+        Colors.red,
+      );
+      await messageGone(tester);
+    });
+
+    testWidgets('(al) About outlives the viewer, and still withdraws', (
+      tester,
+    ) async {
+      engine.consentState = SegmentationConsent.given;
+      final viewers = ValueNotifier(true);
+      addTearDown(viewers.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: viewers,
+            builder: (_, shown, _) => shown
+                ? ImageViewerScreen(
+                    images: [picture('a.png')],
+                    initialIndex: 0,
+                    directorySelector: selector,
+                    repository: repository,
+                    segmentationEngine: engine,
+                    onClose: () {},
+                  )
+                : const SizedBox(),
+          ),
+        ),
+      );
+      await settle(tester);
+      await press(tester, tester.getCenter(viewer) - const Offset(40, 0));
+      await until(tester, () => isLifted(tester));
+      await tester.tap(find.byTooltip('About cutout'));
+      await tester.pumpAndSettle();
+      viewers.value = false;
+      await tester.pumpAndSettle();
+      expect(viewer, findsNothing);
+      await tester.tap(find.text('撤回同意'));
+      await tester.pumpAndSettle();
+      expect(engine.withdrawals, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('(aj) an engine that sends nothing has no About', (
+      tester,
+    ) async {
+      engine.consentState = SegmentationConsent.notNeeded;
+      await openViewer(tester);
+      await lift(tester);
+      expect(find.byTooltip('About cutout'), findsNothing);
+      expect(engine.grants, 0);
     });
   });
 
