@@ -1,0 +1,132 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:epud_image_extractor/models/cutout_selection.dart';
+import 'package:epud_image_extractor/widgets/cutout_panel.dart';
+
+void main() {
+  late List<String> log;
+  setUp(() => log = []);
+
+  Future<void> pump(
+    WidgetTester tester, {
+    double width = 390,
+    double minHeight = 0,
+    double bottomInset = 0,
+    bool analysing = false,
+    bool canUndo = true,
+    bool canSave = true,
+    PointMode mode = PointMode.include,
+    double area = 60,
+  }) async {
+    tester.view.physicalSize = Size(width, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = FakeViewPadding(bottom: bottomInset);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: CutoutPanel(
+              analysing: analysing,
+              mode: mode,
+              area: area,
+              minHeight: minHeight,
+              onMode: (m) => log.add(m.name),
+              onArea: (v) => log.add('area'),
+              onAreaEnd: (v) => log.add('end'),
+              onUndo: canUndo ? () => log.add('undo') : null,
+              onClose: () => log.add('close'),
+              onSave: canSave ? () => log.add('save') : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  double height(WidgetTester t) => t.getSize(find.byType(CutoutPanel)).height;
+  double dy(WidgetTester t, Finder f) => t.getCenter(f).dy;
+
+  testWidgets('(a) on a phone: mode and undo, area, then the actions', (
+    tester,
+  ) async {
+    await pump(tester);
+    expect(height(tester), 200);
+    const top = 844 - 200;
+    expect(dy(tester, find.text('Include')), top + 36);
+    expect(dy(tester, find.byTooltip('Undo')), top + 36);
+    expect(dy(tester, find.byType(Slider)), top + 90);
+    expect(dy(tester, find.byTooltip('Close')), top + 160);
+    expect(dy(tester, find.text('Save')), top + 160);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('(b) from 600 px the controls share one row', (tester) async {
+    await pump(tester, width: 600);
+    expect(height(tester), 128);
+    const row = 844 - 128 + 24.0;
+    expect(dy(tester, find.text('Include')), row);
+    expect(dy(tester, find.byType(Slider)), row);
+    expect(dy(tester, find.byTooltip('Undo')), row);
+    await pump(tester, width: 599);
+    expect(height(tester), 200);
+  });
+
+  testWidgets('(c) covers the bars below: at least minHeight, actions last', (
+    tester,
+  ) async {
+    await pump(tester, width: 800, minHeight: 200);
+    expect(height(tester), 200);
+    expect(dy(tester, find.byTooltip('Close')), 844 - 40);
+  });
+
+  testWidgets('(d) keeps clear of the system bar', (tester) async {
+    await pump(tester, bottomInset: 24);
+    expect(height(tester), 224);
+    expect(dy(tester, find.byTooltip('Close')), 844 - 24 - 40);
+  });
+
+  testWidgets('(e) every control reports', (tester) async {
+    await pump(tester);
+    await tester.tap(find.text('Exclude'));
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.tap(find.byTooltip('Close'));
+    await tester.tap(find.text('Save'));
+    expect(log, ['exclude', 'undo', 'close', 'save']);
+    log.clear();
+    await tester.drag(find.byType(Slider), const Offset(60, 0));
+    expect(log.first, 'area');
+    expect(log.last, 'end');
+    expect(log.where((e) => e == 'end').length, 1);
+  });
+
+  testWidgets('(f) while analysing only Close works', (tester) async {
+    await pump(tester, analysing: true);
+    await tester.tap(find.text('Exclude'), warnIfMissed: false);
+    await tester.tap(find.byTooltip('Undo'), warnIfMissed: false);
+    await tester.drag(find.byType(Slider), const Offset(60, 0));
+    await tester.tap(find.text('Save'), warnIfMissed: false);
+    expect(log, isEmpty);
+    await tester.tap(find.byTooltip('Close'));
+    expect(log, ['close']);
+  });
+
+  testWidgets('(g) shows the mode and the area it is given', (tester) async {
+    await pump(tester, mode: PointMode.exclude, area: 42);
+    final modes = tester.widget<SegmentedButton<PointMode>>(
+      find.byType(SegmentedButton<PointMode>),
+    );
+    expect(modes.selected, {PointMode.exclude});
+    expect(modes.showSelectedIcon, isFalse);
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect((slider.min, slider.value, slider.max), (1, 42, 100));
+  });
+
+  testWidgets('(h) large text does not overflow', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(tester, width: 360);
+    expect(tester.takeException(), isNull);
+  });
+}
