@@ -224,6 +224,46 @@ class SegmentationClientTest {
     }
 
     @Test
+    fun `a starting process is ended once, by its own connection`() {
+        val a = Viewer()
+        a.load()
+        a.segment()
+        val starting = process
+        connector.holdsLeftovers = true
+        var withdrawal: Withdrawal? = null
+
+        client.withdrawConsent { withdrawal = it }
+        starting.ready()
+        // Killed while bound, it would be started again by the system.
+        assertEquals(0, connector.leftoversEnded)
+
+        starting.die()
+        assertEquals(1, connector.leftoversEnded)
+        assertEquals(null, withdrawal)
+        connector.tellLeftovers(false)
+        assertEquals(Withdrawal(saved = true, ended = false), withdrawal)
+    }
+
+    @Test
+    fun `withdrawing while a starting process is given up leaves it to its connection`() {
+        val a = Viewer()
+        a.load()
+        a.segment()
+        val starting = process
+        clock.advance(8_000)
+        var withdrawal: Withdrawal? = null
+
+        client.withdrawConsent { withdrawal = it }
+        assertEquals(0, connector.leftoversEnded)
+        starting.ready()
+        starting.die()
+
+        assertEquals(listOf("kill"), starting.sent)
+        assertEquals(1, connector.leftoversEnded)
+        assertEquals(Withdrawal(saved = true, ended = true), withdrawal)
+    }
+
+    @Test
     fun `a process that starts too late is reported, and still ended`() {
         val a = Viewer()
         a.load()

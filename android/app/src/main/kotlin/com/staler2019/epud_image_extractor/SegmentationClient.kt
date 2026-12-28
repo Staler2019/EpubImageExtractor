@@ -152,19 +152,31 @@ class SegmentationClient(
 
     /**
      * Forgets the consent and ends the process, and any that is left over.
-     * [result] comes once all are gone, or after two seconds.
+     * [result] comes once all are gone, or when one is not within two seconds.
      */
     fun withdrawConsent(result: (Withdrawal) -> Unit) {
         val saved = store.withdrawConsent()
         val unanswered = listOfNotNull(running) + waiting
         waiting.clear()
-        val ends = mutableListOf<Boolean>()
-        val report = { ended: Boolean ->
-            ends += ended
-            if (ends.size == 2) result(Withdrawal(saved, ends.all { it }))
+        if ((link ?: ending)?.isReady == false) {
+            // Still starting, so still bound: the system would start it again
+            // if it were ended as a leftover now.
+            end { ended ->
+                if (ended) {
+                    connector.endLeftovers { result(Withdrawal(saved, it)) }
+                } else {
+                    result(Withdrawal(saved, ended = false))
+                }
+            }
+        } else {
+            val ends = mutableListOf<Boolean>()
+            val report = { ended: Boolean ->
+                ends += ended
+                if (ends.size == 2) result(Withdrawal(saved, ends.all { it }))
+            }
+            end(report)
+            connector.endLeftovers(report)
         }
-        end(report)
-        connector.endLeftovers(report)
         running?.let(::finish)
         unanswered.forEach { it.reply(NO_CONSENT) }
     }
