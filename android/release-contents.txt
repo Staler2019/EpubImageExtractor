@@ -1,0 +1,26 @@
+# What a release APK holds; read by scripts/verify-apk-contents.sh.
+abi arm64-v8a
+
+permission android.permission.INTERNET
+permission android.permission.POST_NOTIFICATIONS
+permission android.permission.READ_EXTERNAL_STORAGE
+permission android.permission.READ_MEDIA_IMAGES
+permission android.permission.READ_MEDIA_VISUAL_USER_SELECTED
+permission android.permission.REQUEST_INSTALL_PACKAGES
+permission android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION
+permission android.permission.WRITE_EXTERNAL_STORAGE
+permission com.staler2019.epud_image_extractor.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+
+exported com.staler2019.epud_image_extractor.MainActivity
+# Guarded by android.permission.DUMP
+exported androidx.profileinstaller.ProfileInstallReceiver
+
+# The model: huggingface.co/litert-community/MediaPipe-InteractiveSegmenter-MagicTouch,
+# revision 61de3ef0dcf18e1ad21636bb206439dff5cf516d
+sha256 38431bc66b883404e8397f74c3579404315b9b52b04a46c6346fe906a7309b03 assets/interactive_segmentation.task
+# tasks-vision 1.5.0, as packaged. The consent notice describes what exactly
+# these files were measured to send.
+sha256 5f1f22a2693ca9661638ea39e5a53ad8a47de070c9c6323355dcd0342707813c lib/arm64-v8a/libmediapipe_tasks_jni.so
+sha256 3110ff4b3594717ee6080e1912389389edf4519c24d4b3d7c8bc13b976af5220 lib/arm64-v8a/libLiteRt.so
+sha256 5ef03e5977375db33ebcf0a1fbc1ed4494ab94fe42b9b3f4b4e1b27a12f3f5cc lib/arm64-v8a/libLiteRtClGlAccelerator.so
+sha256 d464feacf41bc42c1e67e91a5bc24f317fdb62c8199c10babbcceabc62d1ede5 lib/arm64-v8a/liblitert_jni.so
