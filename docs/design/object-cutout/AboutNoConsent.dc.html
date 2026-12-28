@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>關於摳圖（尚未同意）</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#36618e}a:hover{color:#194975}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; box-sizing: border-box; background: #f8f9ff; color: #191c20; font-family: Roboto, 'Noto Sans TC', system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+  <div style="height: 56px; flex-shrink: 0; display: flex; align-items: center; padding: 0 16px; font-size: 22px">EPUB Image Extractor</div>
+  <div style="padding: 4px 12px 8px; display: flex; flex-direction: column; gap: 2px; flex-shrink: 0">
+    <h1 style="margin: 0; font-size: 16px; font-weight: 700; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">[Book title]</h1>
+    <div style="display: flex; justify-content: space-between; font-size: 14px; color: #43474e; line-height: 20px">
+      <span>[Author]</span>
+      <span style="font-weight: 500">24 images found</span>
+    </div>
+  </div>
+  <div style="flex-grow: 1; overflow: hidden; display: grid; grid-template-columns: repeat({{cols}}, minmax(0, 1fr)); gap: 2px; align-content: start">
+    <sc-for list="{{cells}}" as="c" hint-placeholder-count="24">
+      <button aria-label="Open image {{c.n}}" style="aspect-ratio: 1 / 1; border: 0; padding: 0; margin: 0; background: {{c.bg}}; display: block; cursor: pointer"></button>
+    </sc-for>
+  </div>
+  <nav aria-label="Actions" style="height: 80px; flex-shrink: 0; background: #eceef4; display: flex; align-items: center; padding: 0 16px; gap: 0">
+    <button aria-label="Change EPUB" title="Change EPUB" style="width: 48px; height: 48px; border: 0; background: none; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: #43474e">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"></path><path d="M20 4v5h-5"></path></svg>
+    </button>
+    <button aria-label="Extract Images again" title="Extract Images" style="width: 48px; height: 48px; border: 0; background: none; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: #43474e">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="13" height="13" rx="2"></rect><circle cx="17" cy="17" r="3"></circle><path d="M21 21l-1.8-1.8"></path></svg>
+    </button>
+    <button aria-label="Theme" title="Theme" style="width: 48px; height: 48px; border: 0; background: none; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: #43474e">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9 16l3-8 3 8"></path><path d="M10.1 13.4h3.8"></path></svg>
+    </button>
+    <div style="flex-grow: 1"></div>
+    <button style="height: 40px; border: 0; border-radius: 20px; padding: 0 24px 0 16px; background: #36618e; color: #ffffff; font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><path d="M7 10l5 5 5-5"></path><path d="M5 20h14"></path></svg>
+      Save All
+    </button>
+  </nav>
+<div style="position: absolute; inset: 0; background: rgba(0,0,0,.54); display: flex; align-items: center; justify-content: center"><div role="dialog" aria-modal="true" aria-labelledby="t" style="width: 310px; box-sizing: border-box; background: #e6e8ee; border-radius: 28px; padding: 24px"><h2 id="t" style="margin: 0 0 16px; font-size: 24px; line-height: 32px; font-weight: 400; color: #191c20">關於摳圖</h2><div style="font-size: 14px; line-height: 20px; color: #191c20; display: flex; flex-direction: column; gap: 12px"><div>摳圖全程在裝置上完成，圖片不會上傳。</div><div>摳圖用的 Google MediaPipe 元件會把使用統計傳給 Google，包括 App 識別碼與版本、元件版本、作業系統與版本、執行的功能與次數、媒體類型、效能、使用時間和錯誤代碼。Google 用來衡量效能與用量、除錯、改進和偵測濫用。元件也可能連到 Google 取得更新。連線時 Google 會看到你的 IP 位址。</div><div><a href="https://developers.google.com/edge/mediapipe/solutions/privacy">Google 的隱私說明</a></div><div><a href="#">開放原始碼授權</a></div><div>你還沒有同意使用摳圖。在圖片檢視器長按圖片時會詢問。</div></div>
+<div style="margin-top: 24px; display: flex; justify-content: flex-end; gap: 8px"><button style="height: 40px; border: 0; border-radius: 20px; background: #36618e; color: #ffffff; padding: 0 24px; font-size: 14px; font-weight: 500">關閉</button></div></div></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"cols":{"editor":"enum","options":[2,3,4],"default":3},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const tones = ['#c9d6e8', '#d9cfc4', '#b8c4b0', '#e3d8e6', '#c4cdd4', '#ddd3bd', '#b9c9d9', '#d2c6cf'];
+    const cells = [];
+    for (let i = 0; i < 24; i++) cells.push({ n: i + 1, bg: tones[(i * 5) % tones.length] });
+    return { cols: this.props.cols ?? 3, cells };
+  }
+}
+</script>
+</body>
+</html>
