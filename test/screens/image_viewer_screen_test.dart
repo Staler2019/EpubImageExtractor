@@ -894,16 +894,14 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    chromeTest(
-      'h: on macOS a tap hides the bars without a system call',
-      (tester) async {
-        await openViewer(tester);
-        await tapPicture(tester);
-        expectHidden(tester);
-        expect(modes, isEmpty);
-      },
-      platform: TargetPlatform.macOS,
-    );
+    chromeTest('h: on macOS a tap hides the bars without a system call', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      await tapPicture(tester);
+      expectHidden(tester);
+      expect(modes, isEmpty);
+    }, platform: TargetPlatform.macOS);
 
     chromeTest('i: onChromeHiddenChanged reports true then false', (
       tester,

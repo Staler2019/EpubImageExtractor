@@ -746,95 +746,79 @@ void main() {
           ),
         );
 
-    testWidgets(
-      '(m) on macOS ⌘ + wheel steps one level per notch',
-      (tester) async {
-        final host = await pumpPinch(tester);
-        await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
-        await tester.pump();
-        await scrollWheel(tester, 40);
-        expect(host.changes, [1]);
-        expect(position(tester).pixels, 0);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
-        await scrollWheel(tester, -40);
-        expect(host.changes, [1, 0]);
-        await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
-        await tester.pumpAndSettle();
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-    );
+    testWidgets('(m) on macOS ⌘ + wheel steps one level per notch', (
+      tester,
+    ) async {
+      final host = await pumpPinch(tester);
+      await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+      await scrollWheel(tester, 40);
+      expect(host.changes, [1]);
+      expect(position(tester).pixels, 0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await scrollWheel(tester, -40);
+      expect(host.changes, [1, 0]);
+      await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets(
-      '(n) on macOS without ⌘ the wheel scrolls',
-      (tester) async {
-        final host = await pumpPinch(tester);
-        await scrollWheel(tester, 40);
-        await tester.pump();
-        expect(position(tester).pixels, 40);
-        expect(host.changes, isEmpty);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-    );
+    testWidgets('(n) on macOS without ⌘ the wheel scrolls', (tester) async {
+      final host = await pumpPinch(tester);
+      await scrollWheel(tester, 40);
+      await tester.pump();
+      expect(position(tester).pixels, 40);
+      expect(host.changes, isEmpty);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets(
-      '(n) on Android ⌘ + wheel scrolls',
-      (tester) async {
-        final host = await pumpPinch(tester);
-        await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
-        await tester.pump();
-        await scrollWheel(tester, 40);
-        await tester.pump();
-        expect(position(tester).pixels, 40);
-        expect(host.changes, isEmpty);
-        await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
-        await tester.pump();
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
-    );
+    testWidgets('(n) on Android ⌘ + wheel scrolls', (tester) async {
+      final host = await pumpPinch(tester);
+      await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+      await scrollWheel(tester, 40);
+      await tester.pump();
+      expect(position(tester).pixels, 40);
+      expect(host.changes, isEmpty);
+      await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-    testWidgets(
-      '(o) a wheel step during a settle is ignored',
-      (tester) async {
-        final host = await pumpPinch(tester);
-        await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
-        await tester.pump();
-        await scrollWheel(tester, 40);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
-        await scrollWheel(tester, 40);
-        expect(host.changes, [1]);
-        await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
-        await tester.pumpAndSettle();
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-    );
+    testWidgets('(o) a wheel step during a settle is ignored', (tester) async {
+      final host = await pumpPinch(tester);
+      await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+      await scrollWheel(tester, 40);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await scrollWheel(tester, 40);
+      expect(host.changes, [1]);
+      await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets(
-      '(p) a ⌘ + wheel step puts the top-left cell row at the top',
-      (tester) async {
-        final host = await pumpPinch(tester);
-        await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
-        await tester.pump();
-        position(tester).jumpTo(400);
-        await tester.pump();
-        await tester.sendEventToBinding(
-          PointerScrollEvent(
-            position: cell(tester, 13).center,
-            scrollDelta: const Offset(0, 40),
-          ),
-        );
-        expect(host.changes, [1]);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
-        final origin = gridOrigin(tester);
-        expect(cell(tester, 8).top, closeTo(origin.dy, 0.5));
-        expect(cell(tester, 9).left - cell(tester, 8).left, closeTo(98, 0.5));
-        await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
-        await tester.pumpAndSettle();
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-    );
+    testWidgets('(p) a ⌘ + wheel step puts the top-left cell row at the top', (
+      tester,
+    ) async {
+      final host = await pumpPinch(tester);
+      await simulateKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+      position(tester).jumpTo(400);
+      await tester.pump();
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: cell(tester, 13).center,
+          scrollDelta: const Offset(0, 40),
+        ),
+      );
+      expect(host.changes, [1]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      final origin = gridOrigin(tester);
+      expect(cell(tester, 8).top, closeTo(origin.dy, 0.5));
+      expect(cell(tester, 9).left - cell(tester, 8).left, closeTo(98, 0.5));
+      await simulateKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   });
 }
 
