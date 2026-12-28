@@ -9,6 +9,7 @@ import 'providers/theme_provider.dart';
 import 'providers/update_providers.dart';
 import 'screens/home_screen.dart';
 import 'services/file_open_channel.dart';
+import 'utils/segmentation_licenses.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,6 +18,7 @@ Future<void> main() async {
   // before the cache sweep can delete it.
   await setupFileOpenChannel();
   await _cleanAppCache();
+  registerSegmentationLicenses(defaultTargetPlatform);
   runApp(
     ProviderScope(
       // Debug-only E2E feed: `--dart-define=UPDATE_FEED_URL=...`.

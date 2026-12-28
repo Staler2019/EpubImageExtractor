@@ -5,6 +5,15 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Release signing comes from env vars only (never from files in the repo).
+val signingEnv = listOf(
+    "ANDROID_KEYSTORE_PATH",
+    "ANDROID_KEYSTORE_PASSWORD",
+    "ANDROID_KEY_ALIAS",
+    "ANDROID_KEY_PASSWORD",
+).associateWith { System.getenv(it) }
+val hasReleaseSigning = signingEnv.values.all { !it.isNullOrEmpty() }
+
 android {
     namespace = "com.staler2019.epud_image_extractor"
     compileSdk = 36 // Set to Android 15 (API level 35)
@@ -38,15 +47,6 @@ android {
         versionName = flutter.versionName
     }
 
-    // Release signing comes from env vars only (never from files in the repo).
-    val signingEnv = listOf(
-        "ANDROID_KEYSTORE_PATH",
-        "ANDROID_KEYSTORE_PASSWORD",
-        "ANDROID_KEY_ALIAS",
-        "ANDROID_KEY_PASSWORD",
-    ).associateWith { System.getenv(it) }
-    val hasReleaseSigning = signingEnv.values.all { !it.isNullOrEmpty() }
-
     if (hasReleaseSigning) {
         signingConfigs {
             create("release") {
@@ -58,20 +58,61 @@ android {
         }
     }
 
+    androidResources {
+        // MediaPipe maps the model from the APK.
+        noCompress += "task"
+    }
+
     buildTypes {
         release {
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
-            } else if (System.getenv("CI") == "true") {
-                throw GradleException("Release signing env missing")
             } else {
-                // Local `flutter run --release` keeps working with the debug key.
+                // Local `flutter run --release` keeps working with the debug key;
+                // CI stops below.
                 signingConfigs.getByName("debug")
             }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
 
 flutter {
     source = "../.."
+}
+
+// CI never packages a release with the debug key. Checked once the tasks are
+// known, so that CI can run the unit tests without the signing secrets.
+if (System.getenv("CI") == "true" && !hasReleaseSigning) {
+    gradle.taskGraph.whenReady {
+        val packages = Regex("(validateSigning|package|sign|assemble|bundle)Release.*")
+        if (allTasks.any { it.project == project && packages.matches(it.name) }) {
+            throw GradleException("Release signing env missing")
+        }
+    }
+}
+
+// Releases are arm64 only; the libraries bring the other ABIs along.
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) {
+    it.packaging.jniLibs.excludes.addAll(
+        "lib/armeabi-v7a/**",
+        "lib/x86/**",
+        "lib/x86_64/**",
+    )
+}
+
+dependencies {
+    // The version is part of the consent notice; a change needs a new notice.
+    implementation("com.google.mediapipe:tasks-vision:1.5.0") {
+        // Not used by the cutout; they bring components and permissions.
+        exclude(group = "com.google.android.datatransport")
+        exclude(group = "com.google.android.play")
+        exclude(group = "androidx.work")
+    }
+    testImplementation("junit:junit:4.13.2")
 }

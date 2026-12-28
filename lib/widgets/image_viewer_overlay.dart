@@ -4,6 +4,7 @@ import '../models/book_model.dart';
 import '../repositories/epub_repository.dart';
 import '../screens/image_viewer_screen.dart';
 import '../services/directory_selector.dart';
+import '../services/segmentation_engine.dart';
 import 'hero_flight.dart';
 import 'image_grid.dart';
 
@@ -26,6 +27,7 @@ class ImageViewerOverlay extends StatefulWidget {
     this.repository = const EpubRepository(),
     this.directorySelector = const FilePickerDirectorySelector(),
     this.gridProbe,
+    this.segmentationEngine = const UnsupportedSegmentationEngine(),
   });
 
   /// Pictures the viewer pages through.
@@ -50,6 +52,9 @@ class ImageViewerOverlay extends StatefulWidget {
   /// cell. Without it, or while the cell is not on screen, the layer only
   /// fades.
   final ImageGridProbe? gridProbe;
+
+  /// Finds the object under a long press in the viewer.
+  final SegmentationEngine segmentationEngine;
 
   @override
   State<ImageViewerOverlay> createState() => _ImageViewerOverlayState();
@@ -154,7 +159,7 @@ class _ImageViewerOverlayState extends State<ImageViewerOverlay>
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) _close();
+        if (!didPop && !_pictureProbe.handleBack()) _close();
       },
       child: AbsorbPointer(
         absorbing: _reversing,
@@ -170,6 +175,7 @@ class _ImageViewerOverlayState extends State<ImageViewerOverlay>
                 repository: widget.repository,
                 probe: _pictureProbe,
                 hidePicture: flying,
+                segmentationEngine: widget.segmentationEngine,
                 onIndexChanged: (i) {
                   _index = i;
                   widget.onIndexChanged(i);

@@ -6,6 +6,7 @@ import '../models/book_model.dart';
 import '../repositories/epub_repository.dart';
 import '../screens/image_viewer_screen.dart';
 import '../services/directory_selector.dart';
+import '../services/segmentation_engine.dart';
 import '../utils/gallery_zoom.dart';
 import '../utils/responsive.dart';
 import '../utils/split_view_geometry.dart';
@@ -43,6 +44,7 @@ class TabletSplitView extends StatefulWidget {
     this.repository = const EpubRepository(),
     this.directorySelector = const FilePickerDirectorySelector(),
     this.gridProbe,
+    this.segmentationEngine = const UnsupportedSegmentationEngine(),
   });
 
   /// Title shown in the title row while the split view is closed.
@@ -101,6 +103,9 @@ class TabletSplitView extends StatefulWidget {
   /// which shows the picture while [splitEnabled] is off. When null the
   /// split view keeps its own.
   final ImageGridProbe? gridProbe;
+
+  /// Finds the object under a long press in the viewer.
+  final SegmentationEngine segmentationEngine;
 
   @override
   State<TabletSplitView> createState() => _TabletSplitViewState();
@@ -282,7 +287,7 @@ class _TabletSplitViewState extends State<TabletSplitView>
     return PopScope(
       canPop: _open == null,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) _close();
+        if (!didPop && !_pictureProbe.handleBack()) _close();
       },
       child: AnimatedBuilder(
         animation: Listenable.merge([_progress, _collapseProgress]),
@@ -391,6 +396,7 @@ class _TabletSplitViewState extends State<TabletSplitView>
               showStrip: false,
               probe: _pictureProbe,
               hidePicture: flying,
+              segmentationEngine: widget.segmentationEngine,
               onClose: _close,
               onChromeHiddenChanged: (h) => setState(() => _chromeHidden = h),
               onIndexChanged: (i) {

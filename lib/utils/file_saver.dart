@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as path;
 
 const _mediaScannerChannel = MethodChannel(
   'com.staler2019.epud_image_extractor/media_scanner',
@@ -39,4 +40,16 @@ Future<void> saveImageFiles(Map<String, Uint8List> filePathToData) async {
       // Non-critical; ignore scan errors
     }
   }
+}
+
+/// [name], or with `-2`, `-3`… before its extension while [directoryPath]
+/// already has a file of that name.
+String availableFileName(String directoryPath, String name) {
+  final base = path.basenameWithoutExtension(name);
+  final extension = path.extension(name);
+  var candidate = name;
+  for (var i = 2; File(path.join(directoryPath, candidate)).existsSync(); i++) {
+    candidate = '$base-$i$extension';
+  }
+  return candidate;
 }

@@ -1,0 +1,118 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import '../models/confidence_mask.dart';
+import '../models/cutout_selection.dart';
+
+/// The object cut out of a mask: an opacity per pixel, and the box around the
+/// kept pixels ([right] and [bottom] exclusive).
+class CutoutShape {
+  const CutoutShape({
+    required this.width,
+    required this.height,
+    required this.alpha,
+    required this.left,
+    required this.top,
+    required this.right,
+    required this.bottom,
+  });
+
+  final int width;
+  final int height;
+  final Uint8List alpha;
+  final int left;
+  final int top;
+  final int right;
+  final int bottom;
+}
+
+/// Opacity from which a pixel belongs to a region (over 5 %).
+const _minAlpha = 13;
+
+/// Cuts [mask] at [cut] with a soft edge [halfWidth] wide on each side, and
+/// keeps only the regions under [seeds]. Null when no seed is on a region.
+///
+/// Runs a scanline flood fill from the seeds, so cost follows the size of the
+/// kept regions; it runs on every step of the Area slider.
+CutoutShape? cleanAlphaMask(
+  ConfidenceMask mask, {
+  required double cut,
+  required double halfWidth,
+  required Iterable<SelectionPoint> seeds,
+}) {
+  final w = mask.width;
+  final h = mask.height;
+  final values = mask.values;
+
+  final opacity = _opacityTable(cut, halfWidth);
+  final minValue = opacity.indexWhere((a) => a > 0);
+  if (minValue < 0) return null;
+
+  final stack = <int>[];
+  for (final p in seeds) {
+    if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) continue;
+    final x = math.min((p.x * w).floor(), w - 1);
+    final y = math.min((p.y * h).floor(), h - 1);
+    if (values[y * w + x] >= minValue) stack.add(y * w + x);
+  }
+  if (stack.isEmpty) return null;
+
+  // Zero means "not kept yet": every kept opacity is at least _minAlpha.
+  final out = Uint8List(w * h);
+  var minX = w, minY = h, maxX = -1, maxY = -1;
+  while (stack.isNotEmpty) {
+    final i = stack.removeLast();
+    if (out[i] != 0) continue;
+    final y = i ~/ w;
+    final row = y * w;
+    final end = row + w;
+    var from = i;
+    var to = i + 1;
+    while (from > row && values[from - 1] >= minValue) {
+      from--;
+    }
+    while (to < end && values[to] >= minValue) {
+      to++;
+    }
+    for (var p = from; p < to; p++) {
+      out[p] = opacity[values[p]];
+    }
+    minX = math.min(minX, from - row);
+    maxX = math.max(maxX, to - row);
+    minY = math.min(minY, y);
+    maxY = math.max(maxY, y + 1);
+    for (final step in [if (y > 0) -w, if (y < h - 1) w]) {
+      var inRun = false;
+      for (var p = from + step; p < to + step; p++) {
+        final open = values[p] >= minValue && out[p] == 0;
+        if (open && !inRun) stack.add(p);
+        inRun = open;
+      }
+    }
+  }
+  return CutoutShape(
+    width: w,
+    height: h,
+    alpha: out,
+    left: minX,
+    top: minY,
+    right: maxX,
+    bottom: maxY,
+  );
+}
+
+/// The opacity for each confidence value: a linear ramp around [cut].
+Uint8List _opacityTable(double cut, double halfWidth) {
+  final low = math.max(cut - halfWidth, 0.01);
+  final high = math.min(cut + halfWidth, 1.0);
+  final table = Uint8List(256);
+  for (var v = 0; v < 256; v++) {
+    final x = v / 255;
+    final t = high > low
+        ? ((x - low) / (high - low)).clamp(0.0, 1.0)
+        : (x >= low ? 1.0 : 0.0);
+    final a = (t * 255).round();
+    table[v] = a < _minAlpha ? 0 : a;
+  }
+  return table;
+}

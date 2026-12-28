@@ -1,0 +1,294 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../models/confidence_mask.dart';
+import '../models/cutout_selection.dart';
+import '../models/cutout_state.dart';
+import 'cutout_renderer.dart';
+import 'segmentation_engine.dart';
+
+/// Runs the cutout of one viewer: the long press that lifts an object, the
+/// points and the area that refine it, undo, and the finished PNG.
+class CutoutController extends ChangeNotifier {
+  CutoutController({
+    required SegmentationEngine engine,
+    CutoutRenderer renderer = const CutoutRenderer(),
+  }) : _engine = engine,
+       _renderer = renderer;
+
+  final SegmentationEngine _engine;
+  final CutoutRenderer _renderer;
+
+  CutoutState _state = const CutoutState.idle();
+  CutoutState get state => _state;
+
+  bool _supported = false;
+
+  /// Whether a long press can cut; false until the engine has answered.
+  bool get supported => _supported;
+
+  ui.Image? _picture;
+
+  /// The picture being cut, while active.
+  ui.Image? get picture => _picture;
+
+  CutoutObject? _object;
+
+  /// The lifted object.
+  CutoutObject? get object => _object;
+
+  /// The selection under the finger while the Area slider is dragged.
+  CutoutSelection? _dragged;
+
+  /// The Area slider's value.
+  double get area =>
+      (_dragged ?? _state.current?.selection)?.area ??
+      100 * (1 - _engine.traits.firstCut);
+
+  /// Goes up when the work in progress no longer counts.
+  int _run = 0;
+  bool _disposed = false;
+
+  Future<void> checkSupport() async {
+    _supported = await _engine.isSupported();
+  }
+
+  /// Looks for the object at [pressed] in [picture], which this controller
+  /// then owns.
+  Future<void> start(ui.Image picture, SelectionPoint pressed) async {
+    if (!_supported || _disposed || _state.isActive) {
+      picture.dispose();
+      return;
+    }
+    if (CutoutRenderer.isTooLarge(picture.width, picture.height)) {
+      picture.dispose();
+      _set(CutoutState.failure(_failed('the picture is too large')));
+      return;
+    }
+    final run = ++_run;
+    _picture = picture;
+    _set(CutoutState.analysing(pressed));
+    CutoutNotice notice;
+    try {
+      final selection = CutoutSelection.first(
+        pressed,
+        cut: _engine.traits.firstCut,
+      );
+      final pixels = await _renderer.readPixels(picture);
+      if (run != _run) return;
+      await _engine.load(pixels.rgba, pixels.width, pixels.height);
+      if (run != _run) return;
+      final found = await _find(selection);
+      if (run != _run) {
+        found?.object.dispose();
+        return;
+      }
+      if (found != null) {
+        _object = found.object;
+        _set(CutoutState.lifted(found.step));
+        return;
+      }
+      notice = const CutoutNotice.notFound();
+    } catch (e) {
+      if (run != _run) return;
+      if (_isWithdrawn(e)) return close();
+      notice = _failed(_reason(e));
+    }
+    _letGo();
+    _set(CutoutState.failure(notice));
+  }
+
+  /// Adds [point] to the lifted object's selection.
+  Future<void> tap(SelectionPoint point) async {
+    final current = _state.current;
+    if (current == null || _state.busy || _dragged != null) return;
+    final run = ++_run;
+    _set(_state.copyWith(busy: true));
+    CutoutNotice notice;
+    try {
+      final found = await _find(
+        current.selection.addPoint(
+          point,
+          cutAfterInclude: _engine.traits.addTapCut,
+        ),
+      );
+      if (run != _run) {
+        found?.object.dispose();
+        return;
+      }
+      if (found != null) {
+        _replaceObject(found.object, _state.push(found.step));
+        return;
+      }
+      notice = const CutoutNotice.notFound();
+    } catch (e) {
+      if (run != _run) return;
+      if (_isWithdrawn(e)) return close();
+      notice = _failed(_reason(e));
+    }
+    _set(_state.copyWith(busy: false, notice: notice));
+  }
+
+  bool _cutting = false;
+
+  /// Areas still to be cut: the ends of drags, and at most one value of a drag
+  /// going on.
+  final _wanted = <({CutoutSelection selection, bool last})>[];
+
+  /// Recuts at [area] while the slider moves; no step is added yet.
+  Future<void> dragArea(double area) => _setArea(area, last: false);
+
+  /// Ends a slider drag at [area]: one step, whatever happened in between.
+  Future<void> endArea(double area) => _setArea(area, last: true);
+
+  Future<void> _setArea(double area, {required bool last}) async {
+    final current = _state.current;
+    if (current == null || _state.busy) return;
+    final selection = current.selection.withArea(area);
+    _dragged = selection;
+    if (_wanted.isNotEmpty && !_wanted.last.last) _wanted.removeLast();
+    _wanted.add((selection: selection, last: last));
+    notifyListeners();
+    if (_cutting) return;
+    // One cut at a time; a value replaced while waiting is never cut.
+    _cutting = true;
+    final run = ++_run;
+    try {
+      while (_wanted.isNotEmpty) {
+        final wanted = _wanted.removeAt(0);
+        CutoutObject? object;
+        CutoutNotice? notice;
+        try {
+          object = await _cut(current.mask, wanted.selection);
+        } catch (e) {
+          notice = _failed(_reason(e));
+        }
+        if (run != _run) {
+          object?.dispose();
+          return;
+        }
+        if (object != null) {
+          _kept = wanted.selection;
+          _replaceObject(object, _state);
+        }
+        // A failure on the way is not told: the drag may still end well.
+        if (!wanted.last) continue;
+        _endDrag(current);
+        if (notice != null) _set(_state.copyWith(busy: false, notice: notice));
+      }
+    } finally {
+      if (run == _run) _cutting = false;
+    }
+  }
+
+  /// The selection of the last cut that kept something in this drag.
+  CutoutSelection? _kept;
+
+  void _endDrag(CutoutStep from) {
+    final kept = _kept;
+    _kept = null;
+    // The next drag may have begun already.
+    if (_wanted.isEmpty) _dragged = null;
+    _set(
+      kept == null
+          ? _state
+          : _state.push(CutoutStep(selection: kept, mask: from.mask)),
+    );
+  }
+
+  /// Takes back the last step.
+  Future<void> undo() async {
+    if (!_state.canUndo || _dragged != null) return;
+    final run = ++_run;
+    final before = _state.undo();
+    final step = before.current!;
+    _set(_state.copyWith(busy: true));
+    try {
+      final object = await _cut(step.mask, step.selection);
+      if (run != _run) {
+        object?.dispose();
+        return;
+      }
+      _replaceObject(object ?? _object!, before);
+    } catch (e) {
+      if (run != _run) return;
+      _set(_state.copyWith(busy: false, notice: _failed(_reason(e))));
+    }
+  }
+
+  /// Puts the object down and forgets the selection.
+  void close() {
+    if (!_state.isActive) return;
+    _letGo();
+    _set(const CutoutState.idle());
+  }
+
+  /// The lifted object as a transparent PNG.
+  Future<Uint8List> encodePng() => _renderer.encodePng(_picture!, _object!);
+
+  @override
+  void dispose() {
+    _disposed = true;
+    if (_state.isActive) _letGo();
+    super.dispose();
+  }
+
+  Future<({CutoutStep step, CutoutObject object})?> _find(
+    CutoutSelection selection,
+  ) async {
+    final mask = await _engine.segment(selection.points);
+    if (mask == null) return null;
+    final step = CutoutStep(selection: selection, mask: mask);
+    final object = await _cut(mask, selection);
+    return object == null ? null : (step: step, object: object);
+  }
+
+  Future<CutoutObject?> _cut(ConfidenceMask mask, CutoutSelection selection) =>
+      _renderer.cut(
+        mask,
+        cut: selection.cut,
+        halfWidth: _engine.traits.halfWidth,
+        seeds: selection.included,
+      );
+
+  void _set(CutoutState state) {
+    _state = state;
+    notifyListeners();
+  }
+
+  /// Shows [object] with [state]; the old one goes once listeners moved on.
+  void _replaceObject(CutoutObject object, CutoutState state) {
+    final old = _object;
+    _object = object;
+    _set(state);
+    if (!identical(old, object)) old?.dispose();
+  }
+
+  void _letGo() {
+    _run++;
+    _cutting = false;
+    _wanted.clear();
+    _dragged = null;
+    _kept = null;
+    final object = _object;
+    final picture = _picture;
+    _object = null;
+    _picture = null;
+    object?.dispose();
+    picture?.dispose();
+    unawaited(_engine.release());
+  }
+
+  /// Whether the user took the consent back: that needs no explanation.
+  static bool _isWithdrawn(Object error) =>
+      error is PlatformException && error.code == SegmentationEngine.noConsent;
+
+  static CutoutNotice _failed(String reason) =>
+      CutoutNotice.error('Failed to cut out object: $reason');
+
+  static String _reason(Object error) =>
+      error is PlatformException ? error.message ?? error.code : '$error';
+}

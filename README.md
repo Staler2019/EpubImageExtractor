@@ -75,6 +75,11 @@ Run tests with:
 flutter test
 ```
 
+## Privacy
+
+Books and pictures stay on the device. See the [privacy policy](PRIVACY.md) (in Traditional Chinese)
+for what the app connects to.
+
 ## License
 
 This project is licensed under the MIT License - see the LICENSE file for details.
