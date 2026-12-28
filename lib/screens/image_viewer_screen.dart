@@ -1037,6 +1037,8 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         SnackBar(
           content: Text('Image saved to $savedPath'),
           duration: const Duration(seconds: 3),
+          // With an action it would otherwise stay, over the bars' buttons.
+          persist: false,
           action: SnackBarAction(label: 'OK', onPressed: () {}),
         ),
       );

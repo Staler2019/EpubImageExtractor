@@ -468,6 +468,8 @@ class HomeScreen extends HookConsumerWidget {
         SnackBar(
           content: Text('All images saved to $outputPath'),
           duration: const Duration(seconds: 5),
+          // With an action it would otherwise stay, over the bar's buttons.
+          persist: false,
           action: SnackBarAction(label: 'OK', onPressed: () {}),
         ),
       );

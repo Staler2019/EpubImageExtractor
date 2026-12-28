@@ -32,6 +32,18 @@ class _LoadedBook extends EpubNotifier {
   );
 }
 
+/// Has saved every picture the moment it is asked to.
+class _SavedBook extends _LoadedBook {
+  @override
+  Future<void> saveImages({String? directoryPath}) async =>
+      state = state.copyWith(
+        extraction: ExtractionResult.success(
+          images: _LoadedBook.images,
+          outputPath: '/out',
+        ),
+      );
+}
+
 class _Selector implements DirectorySelector {
   @override
   Future<String?> selectDirectory(BuildContext context) async => '/out';
@@ -69,7 +81,29 @@ void main() {
       find.text('Image saved to /out/i1.jpg').hitTestable(),
       findsOneWidget,
     );
-    await tester.pumpAndSettle(const Duration(seconds: 5));
+    // It covers the bars, so it leaves by itself.
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('the Save All message leaves by itself', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [epubProvider.overrideWith(_SavedBook.new)],
+        child: const MaterialApp(home: HomeScreen()),
+      ),
+    );
+    await tester.tap(find.text('Save All'));
+    await tester.pumpAndSettle();
+    expect(find.text('All images saved to /out'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   // Full-screen viewer over the page, and the split view's pane.
