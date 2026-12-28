@@ -33,7 +33,13 @@ Future<void> setupFileOpenChannel() async {
   _channel.setMethodCallHandler((call) async {
     if (call.method == 'fileOpened') {
       final path = call.arguments as String?;
-      if (path != null) _controller.add(path);
+      if (path == null) return;
+      if (_controller.hasListener) {
+        _controller.add(path);
+      } else {
+        // Still starting: the first screen picks it up as the initial path.
+        _pendingPath = path;
+      }
     }
   });
 

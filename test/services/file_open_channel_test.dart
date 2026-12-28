@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/services/file_open_channel.dart';
@@ -51,4 +54,41 @@ void main() {
       // throwing a StateError, the test passes.
     });
   });
+
+  group('a file opened by the system', () {
+    const channel = MethodChannel(
+      'com.staler2019.epud_image_extractor/file_opener',
+    );
+
+    Future<void> openFromSystem(String path) =>
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+              channel.name,
+              channel.codec.encodeMethodCall(MethodCall('fileOpened', path)),
+              (_) {},
+            );
+
+    setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      await setupFileOpenChannel();
+    });
+
+    test('before anyone listens is kept as the initial path', () async {
+      await openFromSystem('/early.epub');
+
+      expect(consumeInitialEpubPath(), '/early.epub');
+    });
+
+    test('while someone listens goes to the listener only', () async {
+      final opened = <String>[];
+      final sub = epubFileOpenStream.listen(opened.add);
+      addTearDown(sub.cancel);
+
+      await openFromSystem('/later.epub');
+      await pumpEventQueue();
+
+      expect(opened, ['/later.epub']);
+      expect(consumeInitialEpubPath(), isNull);
+    });
+  }, skip: !Platform.isMacOS && !Platform.isAndroid);
 }
