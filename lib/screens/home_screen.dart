@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -14,6 +16,7 @@ import '../services/file_open_channel.dart';
 import '../utils/gallery_zoom.dart';
 import '../utils/responsive.dart';
 import '../utils/split_view_geometry.dart';
+import '../widgets/cutout_consent_dialogs.dart';
 import '../widgets/extraction_status_widget.dart';
 import '../widgets/image_grid.dart';
 import '../widgets/image_viewer_overlay.dart';
@@ -717,25 +720,54 @@ class _ThemeModeButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
+    final hasAbout = ref.watch(cutoutNeedsConsentProvider).value ?? false;
     return PopupMenuButton<ThemeMode>(
       icon: Icon(_iconFor(themeMode)),
       tooltip: 'Theme',
       onSelected: (mode) =>
           ref.read(themeModeProvider.notifier).setThemeMode(mode),
-      itemBuilder: (_) => const [
-        PopupMenuItem(
+      itemBuilder: (_) => [
+        const PopupMenuItem(
           value: ThemeMode.light,
-          child: _ThemeOption(icon: Icons.light_mode, label: 'Light'),
+          child: _MenuOption(icon: Icons.light_mode, label: 'Light'),
         ),
-        PopupMenuItem(
+        const PopupMenuItem(
           value: ThemeMode.dark,
-          child: _ThemeOption(icon: Icons.dark_mode, label: 'Dark'),
+          child: _MenuOption(icon: Icons.dark_mode, label: 'Dark'),
         ),
-        PopupMenuItem(
+        const PopupMenuItem(
           value: ThemeMode.system,
-          child: _ThemeOption(icon: Icons.brightness_auto, label: 'System'),
+          child: _MenuOption(icon: Icons.brightness_auto, label: 'System'),
         ),
+        if (hasAbout) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            onTap: () => _openAbout(context, ref),
+            child: const _MenuOption(
+              icon: Icons.info_outline,
+              label: 'About cutout',
+            ),
+          ),
+        ],
       ],
+    );
+  }
+
+  void _openAbout(BuildContext context, WidgetRef ref) {
+    // Another layout may have taken this button away under the open menu.
+    if (!context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    unawaited(
+      showCutoutAbout(
+        context,
+        engine: ref.read(segmentationEngineProvider),
+        say: (message, {required isError}) => messenger.showSnackBar(
+          SnackBar(
+            content: Text(message),
+            backgroundColor: isError ? Colors.red : null,
+          ),
+        ),
+      ),
     );
   }
 
@@ -746,8 +778,8 @@ class _ThemeModeButton extends ConsumerWidget {
   };
 }
 
-class _ThemeOption extends StatelessWidget {
-  const _ThemeOption({required this.icon, required this.label});
+class _MenuOption extends StatelessWidget {
+  const _MenuOption({required this.icon, required this.label});
 
   final IconData icon;
   final String label;
