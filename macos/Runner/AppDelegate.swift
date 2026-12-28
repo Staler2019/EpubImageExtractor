@@ -5,6 +5,7 @@ import FlutterMacOS
 class AppDelegate: FlutterAppDelegate {
   private var pendingFilePath: String?
   private var fileOpenerChannel: FlutterMethodChannel?
+  private var segmentationChannel: SegmentationChannel?
 
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     return true
@@ -25,6 +26,8 @@ class AppDelegate: FlutterAppDelegate {
       name: "com.staler2019.epud_image_extractor/file_opener",
       binaryMessenger: controller.engine.binaryMessenger
     )
+
+    segmentationChannel = SegmentationChannel(messenger: controller.engine.binaryMessenger)
 
     fileOpenerChannel?.setMethodCallHandler { [weak self] call, result in
       if call.method == "getInitialFilePath" {
