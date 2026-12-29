@@ -30,12 +30,13 @@ List<Offset> snapLassoToEdges(
 }) {
   const enough = 0.6;
   const enoughWider = 0.75;
-  const mostFolded = 0.45;
+  const mostFolded = 0.35;
   final line = _resample(loop);
+  final normals = _normals(line);
   final edges = _Edges(rgba, width, height);
   (List<Offset>, double) within(double reach) {
     edges.findNear(line, reach);
-    final moved = _moved(line, edges, reach);
+    final moved = _moved(line, normals, edges, reach);
     return (moved, _edgeShare(moved, edges, border: band));
   }
 
@@ -43,39 +44,37 @@ List<Offset> snapLassoToEdges(
   if (share >= enough) return near;
   final (far, farShare) = within(_wider * band);
   if (farShare < enoughWider) return near;
-  return _foldedShare(far) <= mostFolded ? far : near;
+  return _foldedShare(far, normals) <= mostFolded ? far : near;
 }
 
-/// The share of [loop] that lies on another part of it, as that of a slim loop
-/// does when both its sides are moved onto the same edge. The few points where
-/// it closes count too.
-double _foldedShare(List<Offset> loop) {
-  const cell = 3.0;
-  const apart = 12.0;
-  final at = Float64List(loop.length);
-  for (var i = 1; i < loop.length; i++) {
-    at[i] = at[i - 1] + (loop[i] - loop[i - 1]).distance;
-  }
-
+/// The share of [loop] that lies on a part of it from the opposite side, as that
+/// of a slim loop does when both its sides are moved onto the same edge; what
+/// only shrinks has its own side next to it. [normals] are those of the loop as
+/// it was drawn.
+double _foldedShare(List<Offset> loop, List<Offset> normals) {
+  const cell = 3;
+  // The cosine of about 135 degrees.
+  const opposite = -0.7;
   (int, int) cellOf(Offset p) => (p.dx ~/ cell, p.dy ~/ cell);
-  final places = <(int, int), List<double>>{};
+  final places = <(int, int), List<Offset>>{};
   for (final (i, p) in loop.indexed) {
-    (places[cellOf(p)] ??= []).add(at[i]);
+    (places[cellOf(p)] ??= []).add(normals[i]);
   }
   bool isFolded(int i) {
     final (x, y) = cellOf(loop[i]);
+    final n = normals[i];
     for (var dy = -1; dy <= 1; dy++) {
       for (var dx = -1; dx <= 1; dx++) {
-        for (final other in places[(x + dx, y + dy)] ?? const <double>[]) {
-          if ((at[i] - other).abs() > apart) return true;
+        for (final m in places[(x + dx, y + dy)] ?? const <Offset>[]) {
+          if (n.dx * m.dx + n.dy * m.dy < opposite) return true;
         }
       }
     }
     return false;
   }
 
-  final folded = Iterable<int>.generate(loop.length).where(isFolded);
-  return folded.length / loop.length;
+  return Iterable<int>.generate(loop.length).where(isFolded).length /
+      loop.length;
 }
 
 /// The share of [line] that is on one of [edges]. What is less than [border]
@@ -94,13 +93,16 @@ double _edgeShare(List<Offset> line, _Edges edges, {required double border}) {
   return on.length / counted.length;
 }
 
-/// [line] moved onto [edges] at most [band] pixels away.
+/// [line] moved along its [normals] onto [edges], at most [band] pixels away.
 ///
 /// The band along it is laid out flat, one row per pixel of its length; the
 /// cheapest way through it, round and back to where it began, is the result.
-List<Offset> _moved(List<Offset> line, _Edges edges, double band) {
-  final normals = _normals(line);
-
+List<Offset> _moved(
+  List<Offset> line,
+  List<Offset> normals,
+  _Edges edges,
+  double band,
+) {
   const step = 0.5;
   final reach = (band / step).floor();
   final across = 2 * reach + 1;

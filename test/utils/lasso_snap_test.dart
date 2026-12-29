@@ -37,13 +37,13 @@ List<Offset> circle(double radius, {double off = 0}) => [
         const Offset(60, 60),
 ];
 
-double iou(List<Offset> a, List<Offset> b) {
+double iou(List<Offset> a, List<Offset> b, [int side = _side]) {
   Set<int> pixels(List<Offset> loop) {
-    final f = rasterizeLasso(loop, _side, _side)!;
+    final f = rasterizeLasso(loop, side, side)!;
     return {
       for (var i = 0; i < f.coverage.length; i++)
         if (f.coverage[i] >= 128)
-          (f.top + i ~/ f.width) * _side + f.left + i % f.width,
+          (f.top + i ~/ f.width) * side + f.left + i % f.width,
     };
   }
 
@@ -307,23 +307,106 @@ void main() {
       expect(ys.reduce(math.max), closeTo(200, 2));
     });
 
-    test('(t) a slim loop over one edge does not fall flat on it', () {
-      final halves = paint((x, y) => x < 60 ? 0x402820 : 0xF0D0C0);
-      final drawn = [
-        for (var d = 0; d < 360; d += 5)
+    List<Offset> oval(double rx, double ry) => [
+      for (var d = 0; d < 360; d += 5)
+        Offset(
+          60 + rx * math.cos(d * math.pi / 180),
+          60 + ry * math.sin(d * math.pi / 180),
+        ),
+    ];
+
+    for (final (rx, ry) in [(11.0, 40.0), (40.0, 11.0), (10.0, 10.0)]) {
+      test(
+        '(t) a loop of $rx x $ry over one edge does not fall flat on it',
+        () {
+          final halves = paint(
+            (x, y) => (rx < ry ? x : y) < 60 ? 0x402820 : 0xF0D0C0,
+          );
+          final drawn = oval(rx, ry);
+          for (final loop in [drawn, drawn.reversed.toList()]) {
+            expect(iou(snap(halves, loop, 4), drawn), greaterThan(0.8));
+          }
+        },
+      );
+    }
+
+    /// A dark [thing] on a light picture.
+    Uint8List showing(Rect thing, int width, int height) {
+      final out = Uint8List(width * height * 4);
+      for (var i = 0; i < width * height; i++) {
+        final p = Offset(i % width + 0.5, i ~/ width + 0.5);
+        out.fillRange(i * 4, i * 4 + 4, thing.contains(p) ? 90 : 240);
+      }
+      return out;
+    }
+
+    for (final (w, h) in [(60.0, 42.0), (85.0, 28.0), (100.0, 16.0)]) {
+      test('(u) a box of $w x $h is found from 25 px outside', () {
+        const side = 200;
+        const middle = Offset(100, 100);
+        final box = Rect.fromCenter(center: middle, width: w, height: h);
+        final picture = showing(box, side, side);
+        for (final (turn, rounded) in [
+          for (var i = 0; i < 6; i++) ...[(i, 1.0), (i, 0.5)],
+        ]) {
+          double bent(double v) => v.sign * math.pow(v.abs(), rounded);
+          // Unevenly far, as a finger goes.
+          final loop = [
+            for (var d = 0; d < 360; d += 3)
+              () {
+                final a = d * math.pi / 180;
+                final uneven =
+                    1 +
+                    0.12 * math.sin(2 * a + turn) +
+                    0.08 * math.sin(3 * a + turn);
+                return middle +
+                    Offset(
+                      (w / 2 + 25 * uneven) * bent(math.cos(a)),
+                      (h / 2 + 25 * uneven) * bent(math.sin(a)),
+                    );
+              }(),
+          ];
+          final snapped = snapLassoToEdges(picture, side, side, loop, band: 16);
+          final corners = [
+            box.topLeft,
+            box.topRight,
+            box.bottomRight,
+            box.bottomLeft,
+          ];
+          expect(
+            iou(snapped, corners, side),
+            greaterThan(0.8),
+            reason: '$turn, $rounded',
+          );
+        }
+      });
+    }
+
+    test('(v) a long loop does not fall flat on an edge for a part of it', () {
+      const width = 200, height = 900;
+      final picture = showing(
+        const Rect.fromLTRB(98, 0, 102, 900),
+        width,
+        height,
+      );
+      final loop = [
+        for (var i = 0; i < 80; i++)
           Offset(
-            60 + 11 * math.cos(d * math.pi / 180),
-            60 + 40 * math.sin(d * math.pi / 180),
+            105 +
+                38.5 *
+                    math.cos(i * math.pi / 40) *
+                    (1 + 0.05 * math.sin(i * math.pi / 13)),
+            450 + 385 * math.sin(i * math.pi / 40),
           ),
       ];
-      for (final loop in [drawn, drawn.reversed.toList()]) {
-        expect(iou(snap(halves, loop, 4), drawn), greaterThan(0.8));
-      }
-    });
-
-    test('(u) a small thing is found, however much the loop shrinks', () {
-      final snapped = snap(ring(360, 16), circle(27), 4);
-      expect(iou(snapped, circle(16)), greaterThan(0.8));
+      final snapped = snapLassoToEdges(
+        picture,
+        width,
+        height,
+        loop,
+        band: 12.8,
+      );
+      expect(iou(snapped, loop, height), greaterThan(0.8));
     });
 
     test('(p) what follows the border does not count', () {
