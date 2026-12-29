@@ -20,10 +20,17 @@ class CutoutNotice {
   const CutoutNotice.notFound()
     : message = 'No object found here',
       isError = false;
-  const CutoutNotice.notIncluded({required bool largerAreaLeft})
-    : message = largerAreaLeft
-          ? 'Could not include this spot. Try a larger Area.'
-          : 'Could not include this spot.',
+
+  /// A tap meant as [mode] did not change its spot. [areaLeft] tells whether
+  /// the Area slider can still go the way that would help.
+  const CutoutNotice.notTaken(PointMode mode, {required bool areaLeft})
+    : message = mode == PointMode.include
+          ? areaLeft
+                ? 'Could not include this spot. Try a larger Area.'
+                : 'Could not include this spot.'
+          : areaLeft
+          ? 'Could not exclude this spot. Try a smaller Area.'
+          : 'Could not exclude this spot.',
       isError = false;
   const CutoutNotice.tooManyPoints()
     : message = 'Too many points. Undo one to add another.',
@@ -90,6 +97,7 @@ class CutoutState {
   bool get isActive => status != CutoutStatus.idle;
   bool get canUndo => steps.length > 1 && !busy;
   bool get canRedo => undone.isNotEmpty && !busy;
+  bool get canInvert => current != null && !busy;
   CutoutStep? get current => steps.isEmpty ? null : steps.last;
 
   /// Adds [step], dropping the oldest one past [maxUndo]. Nothing can be redone

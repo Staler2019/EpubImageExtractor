@@ -15,20 +15,22 @@ const _primary = Color(0xFF0000FF);
 const _onPrimary = Color(0xFFFFFFFF);
 
 /// The middle 20 x 20 of a 100 x 100 picture.
-Future<CutoutObject> middle() async => (await const CutoutRenderer().cut(
-  ConfidenceMask(
-    100,
-    100,
-    Uint8List.fromList([
-      for (var y = 0; y < 100; y++)
-        for (var x = 0; x < 100; x++)
-          x >= 40 && x < 60 && y >= 40 && y < 60 ? 255 : 0,
-    ]),
-  ),
-  cut: 0.4,
-  halfWidth: 0.1,
-  seeds: const [SelectionPoint.include(0.5, 0.5)],
-))!;
+Future<CutoutObject> middle({bool inverted = false}) async =>
+    (await const CutoutRenderer().cut(
+      ConfidenceMask(
+        100,
+        100,
+        Uint8List.fromList([
+          for (var y = 0; y < 100; y++)
+            for (var x = 0; x < 100; x++)
+              x >= 40 && x < 60 && y >= 40 && y < 60 ? 255 : 0,
+        ]),
+      ),
+      cut: 0.4,
+      halfWidth: 0.1,
+      seeds: const [SelectionPoint.include(0.5, 0.5)],
+      inverted: inverted,
+    ))!;
 
 void main() {
   late ui.Image picture;
@@ -44,14 +46,17 @@ void main() {
   Future<Color Function(double x, double y)> paint(
     Size box, {
     double scale = 1,
-    List<SelectionPoint> added = const [],
+    List<SelectionPoint> markers = const [],
+    bool inverted = false,
+    CutoutObject? shown,
   }) async {
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder)..scale(scale);
     CutoutPainter(
       picture: picture,
-      object: object,
-      added: added,
+      object: shown ?? object,
+      markers: markers,
+      inverted: inverted,
       scale: scale,
       primary: _primary,
       onPrimary: _onPrimary,
@@ -111,7 +116,7 @@ void main() {
         final at = await paint(
           const Size(100, 100),
           scale: scale,
-          added: const [
+          markers: const [
             SelectionPoint.include(0.2, 0.2),
             SelectionPoint.exclude(0.8, 0.8),
           ],
@@ -126,6 +131,51 @@ void main() {
         expect(at(b, b - 3), _primary, reason: '- has no upright');
       }
     });
+  });
+
+  group('inverted', () {
+    late CutoutObject rest;
+    setUp(() async => rest = await middle(inverted: true));
+
+    test(
+      '(i) the outline runs inside the hole, none round the picture',
+      () async {
+        final at = await paint(
+          const Size(100, 200),
+          shown: rest,
+          inverted: true,
+        );
+        expect(at(41, 100), _primary);
+        expect(at(50, 100), dim);
+        expect(at(10, 100), const Color(0xFFFF0000));
+        for (final y in [47.0, 49.0, 150.0, 152.0]) {
+          expect(at(50, y), clear, reason: 'beside the picture, $y');
+        }
+      },
+    );
+
+    test('(j) an object at the border keeps its outline there', () async {
+      final at = await paint(const Size(100, 200), shown: rest);
+      expect(at(50, 48), _primary);
+    });
+  });
+
+  test('(k) repaints when a marker turns or the object is inverted', () {
+    CutoutPainter of(SelectionPoint marker, {bool inverted = false}) =>
+        CutoutPainter(
+          picture: picture,
+          object: object,
+          markers: [marker],
+          inverted: inverted,
+          scale: 1,
+          primary: _primary,
+          onPrimary: _onPrimary,
+        );
+    const plus = SelectionPoint.include(0.2, 0.2);
+    const minus = SelectionPoint.exclude(0.2, 0.2);
+    expect(of(plus).shouldRepaint(of(plus)), isFalse);
+    expect(of(plus).shouldRepaint(of(minus)), isTrue);
+    expect(of(plus).shouldRepaint(of(plus, inverted: true)), isTrue);
   });
 
   group('widget', () {
@@ -174,16 +224,14 @@ void main() {
       expect(box.width, moreOrLessEquals(36));
     });
 
-    testWidgets('(h) the first point has no marker, later ones do', (
-      tester,
-    ) async {
+    testWidgets('(h) draws the markers it is given', (tester) async {
       const added = SelectionPoint.exclude(0.8, 0.8);
       await pump(
         tester,
         CutoutLayer(
           picture: picture,
           object: object,
-          points: const [SelectionPoint.include(0.5, 0.5), added],
+          markers: const [added],
           scale: 1,
         ),
       );
@@ -198,7 +246,7 @@ void main() {
           .map((p) => p.painter)
           .whereType<CutoutPainter>()
           .single;
-      expect(painter.added, [added]);
+      expect(painter.markers, [added]);
     });
   });
 }

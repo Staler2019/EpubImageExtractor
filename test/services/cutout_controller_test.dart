@@ -26,9 +26,18 @@ class SlowRenderer extends CutoutRenderer {
     required double cut,
     required double halfWidth,
     required Iterable<SelectionPoint> seeds,
+    bool inverted = false,
+    SelectionPoint? probe,
   }) async {
     await gate?.future;
-    return super.cut(mask, cut: cut, halfWidth: halfWidth, seeds: seeds);
+    return super.cut(
+      mask,
+      cut: cut,
+      halfWidth: halfWidth,
+      seeds: seeds,
+      inverted: inverted,
+      probe: probe,
+    );
   }
 }
 
@@ -52,6 +61,8 @@ class GatedRenderer extends CutoutRenderer {
     required double cut,
     required double halfWidth,
     required Iterable<SelectionPoint> seeds,
+    bool inverted = false,
+    SelectionPoint? probe,
   }) async {
     if (gated) {
       final gate = Completer<void>();
@@ -60,7 +71,14 @@ class GatedRenderer extends CutoutRenderer {
     }
     final e = error;
     if (e != null) throw e;
-    return super.cut(mask, cut: cut, halfWidth: halfWidth, seeds: seeds);
+    return super.cut(
+      mask,
+      cut: cut,
+      halfWidth: halfWidth,
+      seeds: seeds,
+      inverted: inverted,
+      probe: probe,
+    );
   }
 }
 
@@ -635,6 +653,177 @@ void main() {
       renderer.error = null;
       await c.redo();
       expect(c.state.steps, hasLength(2));
+    });
+  });
+
+  group('invert', () {
+    const inLeft = SelectionPoint.include(0.25, 0.5);
+
+    /// Sure in the columns [sure] says, 0 elsewhere.
+    ConfidenceMask columns(bool Function(int x) sure) => ConfidenceMask(
+      20,
+      10,
+      Uint8List.fromList([
+        for (var i = 0; i < 200; i++) sure(i % 20) ? 255 : 0,
+      ]),
+    );
+
+    Future<void> liftLeft() async {
+      await lift();
+      await c.endArea(40);
+      expect(c.object!.bounds, const ui.Rect.fromLTRB(0, 0, 0.5, 1));
+    }
+
+    test('(Q) keeps the rest instead, as a step without the engine', () async {
+      await liftLeft();
+      final asked = engine.asked.length;
+      await c.invert();
+      expect(c.object!.bounds, const ui.Rect.fromLTRB(0.5, 0, 1, 1));
+      expect(c.area, closeTo(61, 1e-9));
+      expect(c.state.steps, hasLength(3));
+      expect(engine.asked, hasLength(asked));
+      await c.invert();
+      expect(c.object!.bounds, const ui.Rect.fromLTRB(0, 0, 0.5, 1));
+      expect(c.area, closeTo(40, 1e-9));
+      await c.undo();
+      expect(c.object!.bounds.left, 0.5);
+      await c.redo();
+      expect(c.object!.bounds.left, 0);
+    });
+
+    test('(R) Exclude then takes more out, Include brings back', () async {
+      await liftLeft();
+      await c.invert();
+      // The object grows by a quarter: what is kept shrinks by it.
+      engine.answer = (_) => columns((x) => x < 15);
+      await c.tap(const SelectionPoint.exclude(0.6, 0.5));
+      expect(engine.asked.last.last, const SelectionPoint.include(0.6, 0.5));
+      expect(c.object!.bounds.left, 0.75);
+      expect(c.state.current!.selection.markers, [
+        const SelectionPoint.exclude(0.6, 0.5),
+      ]);
+
+      engine.answer = (_) => columns((x) => x < 4);
+      await c.tap(inLeft);
+      expect(engine.asked.last.last, const SelectionPoint.exclude(0.25, 0.5));
+      expect(c.object!.bounds.left, 0.2);
+      expect(c.state.current!.selection.markers.last, inLeft);
+      expect(c.state.notice, isNull);
+    });
+
+    test('(S) a larger Area keeps more', () async {
+      engine.answer = (_) => ConfidenceMask(
+        20,
+        10,
+        Uint8List.fromList([for (var i = 0; i < 200; i++) 255 - i % 20 * 12]),
+      );
+      await lift();
+      await c.invert();
+      await c.endArea(30);
+      final small = c.object!.bounds.left;
+      await c.endArea(70);
+      expect(c.object!.bounds.left, lessThan(small));
+      expect(c.area, closeTo(70, 1e-9));
+    });
+
+    test('(T) an Include the rest still misses is told', () async {
+      await liftLeft();
+      await c.invert();
+      final before = c.object;
+      // The engine goes on taking the left half.
+      await c.tap(inLeft);
+      expect(
+        c.state.notice!.message,
+        'Could not include this spot. Try a larger Area.',
+      );
+      expect(c.state.notice!.isError, isFalse);
+      expect(c.object, same(before));
+      expect(c.state.steps, hasLength(3));
+
+      await c.endArea(100);
+      await c.tap(inLeft);
+      expect(c.state.notice!.message, 'Could not include this spot.');
+      expect(c.state.steps, hasLength(4));
+    });
+
+    test('(U) one on a sure part apart from the object is in', () async {
+      await liftLeft();
+      await c.invert();
+      engine.answer = (_) => columns((x) => x < 4 || x >= 16);
+      await c.tap(const SelectionPoint.include(0.9, 0.5));
+      expect(c.state.notice, isNull);
+      expect(c.state.steps, hasLength(4));
+    });
+
+    test('(V) an Exclude that stays in is told', () async {
+      await liftLeft();
+      await c.invert();
+      final before = c.object;
+      engine.answer = (_) => columns((x) => x < 10);
+      const spot = SelectionPoint.exclude(0.9, 0.5);
+      await c.tap(spot);
+      expect(
+        c.state.notice!.message,
+        'Could not exclude this spot. Try a smaller Area.',
+      );
+      expect(c.state.notice!.isError, isFalse);
+      expect(c.object, same(before));
+      expect(c.state.steps, hasLength(3));
+
+      await c.endArea(1);
+      await c.tap(spot);
+      expect(c.state.notice!.message, 'Could not exclude this spot.');
+    });
+
+    test('(W) when nothing would be left, the outline stays', () async {
+      engine.answer = (_) => columns((_) => true);
+      await lift();
+      final before = c.object;
+      await c.invert();
+      expect(c.object, same(before));
+      expect(c.state.notice!.message, 'No object found here');
+      expect(c.state.steps, hasLength(1));
+      expect(c.state.busy, isFalse);
+
+      engine.answer = null;
+      c.close();
+      await liftLeft();
+      await c.invert();
+      engine.answer = (_) => columns((_) => true);
+      await c.tap(const SelectionPoint.exclude(0.9, 0.5));
+      expect(c.state.notice!.message, 'No object found here');
+      expect(c.state.steps, hasLength(3));
+    });
+
+    test('(X) not while the slider is held or a point is added', () async {
+      await liftLeft();
+      await c.dragArea(60);
+      await c.invert();
+      expect(c.state.current!.selection.inverted, isFalse);
+      await c.endArea(60);
+      expect(c.state.steps, hasLength(3));
+
+      final slow = Completer<ConfidenceMask?>();
+      engine.answer = (_) => slow.future;
+      final tap = c.tap(right);
+      expect(c.state.canInvert, isFalse);
+      await c.invert();
+      slow.complete(engine.half(const [right]));
+      await tap;
+      expect(c.state.steps, hasLength(4));
+      expect(c.state.current!.selection.inverted, isFalse);
+      expect(c.state.canInvert, isTrue);
+    });
+
+    test('(Y) a tap waiting for it is meant as it then stands', () async {
+      await liftLeft();
+      final inverted = c.invert();
+      expect(c.state.busy, isTrue);
+      engine.answer = (_) => columns((x) => x < 4);
+      final tapped = c.tap(inLeft);
+      await Future.wait([inverted, tapped]);
+      expect(engine.asked.last.last, const SelectionPoint.exclude(0.25, 0.5));
+      expect(c.state.steps, hasLength(4));
     });
   });
 

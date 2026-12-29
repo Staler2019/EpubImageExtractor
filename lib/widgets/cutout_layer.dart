@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../models/cutout_selection.dart';
@@ -15,7 +16,8 @@ class CutoutLayer extends StatelessWidget {
     required this.scale,
     this.pressed,
     this.object,
-    this.points = const [],
+    this.markers = const [],
+    this.inverted = false,
   });
 
   final ui.Image picture;
@@ -30,8 +32,11 @@ class CutoutLayer extends StatelessWidget {
   /// The lifted object.
   final CutoutObject? object;
 
-  /// The selection's points; the first one, the long press, has no marker.
-  final List<SelectionPoint> points;
+  /// Where the user added to the object or took away from it.
+  final List<SelectionPoint> markers;
+
+  /// Whether [object] is the rest of the picture.
+  final bool inverted;
 
   static const double _spinner = 36;
 
@@ -48,7 +53,8 @@ class CutoutLayer extends StatelessWidget {
             painter: CutoutPainter(
               picture: picture,
               object: object,
-              added: points.skip(1).toList(),
+              markers: markers,
+              inverted: inverted,
               scale: scale,
               primary: cs.primary,
               onPrimary: cs.onPrimary,
@@ -87,12 +93,13 @@ Offset _place(SelectionPoint p, Rect on) =>
     Offset(on.left + p.x * on.width, on.top + p.y * on.height);
 
 /// Dims the picture and draws the object over it, outlined, with a marker at
-/// each of the [added] points.
+/// each of the [markers].
 class CutoutPainter extends CustomPainter {
   const CutoutPainter({
     required this.picture,
     required this.object,
-    required this.added,
+    required this.markers,
+    required this.inverted,
     required this.scale,
     required this.primary,
     required this.onPrimary,
@@ -100,7 +107,12 @@ class CutoutPainter extends CustomPainter {
 
   final ui.Image picture;
   final CutoutObject object;
-  final List<SelectionPoint> added;
+  final List<SelectionPoint> markers;
+
+  /// Whether [object] is the rest of the picture: it reaches the picture's
+  /// border all round, and gets no outline there.
+  final bool inverted;
+
   final double scale;
   final Color primary;
   final Color onPrimary;
@@ -130,6 +142,8 @@ class CutoutPainter extends CustomPainter {
       fit.top + b.bottom * fit.height,
     ).inflate(radius + 1);
 
+    canvas.save();
+    if (inverted) canvas.clipRect(fit);
     canvas.saveLayer(
       box,
       Paint()
@@ -137,6 +151,7 @@ class CutoutPainter extends CustomPainter {
         ..colorFilter = ColorFilter.mode(primary, BlendMode.srcIn),
     );
     shape(smooth);
+    canvas.restore();
     canvas.restore();
 
     canvas.saveLayer(box, Paint());
@@ -148,7 +163,7 @@ class CutoutPainter extends CustomPainter {
     );
     canvas.restore();
 
-    for (final p in added) {
+    for (final p in markers) {
       _drawMarker(canvas, _place(p, fit), p.mode);
     }
   }
@@ -172,7 +187,8 @@ class CutoutPainter extends CustomPainter {
   bool shouldRepaint(CutoutPainter old) =>
       !identical(old.picture, picture) ||
       !identical(old.object, object) ||
-      old.added.length != added.length ||
+      !listEquals(old.markers, markers) ||
+      old.inverted != inverted ||
       old.scale != scale ||
       old.primary != primary ||
       old.onPrimary != onPrimary;

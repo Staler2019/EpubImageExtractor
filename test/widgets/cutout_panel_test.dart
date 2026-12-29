@@ -32,6 +32,7 @@ void main() {
     bool analysing = false,
     bool canUndo = true,
     bool canRedo = true,
+    bool canInvert = true,
     bool canSave = true,
     bool about = false,
     PointMode mode = PointMode.include,
@@ -57,6 +58,7 @@ void main() {
               onAbout: about ? () => log.add('about') : null,
               onUndo: canUndo ? () => log.add('undo') : null,
               onRedo: canRedo ? () => log.add('redo') : null,
+              onInvert: canInvert ? () => log.add('invert') : null,
               onClose: () => log.add('close'),
               onSave: canSave ? () => log.add('save') : null,
             ),
@@ -83,14 +85,14 @@ void main() {
     expect(dy(tester, find.text('Save')), top + 160);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  testWidgets('(b) from 600 px the controls share one row', (tester) async {
-    await pump(tester, width: 600);
+  testWidgets('(b) from 648 px the controls share one row', (tester) async {
+    await pump(tester, width: 648);
     expect(height(tester), 128);
     const row = 844 - 128 + 24.0;
     expect(dy(tester, find.text('Include')), row);
     expect(dy(tester, find.byType(Slider)), row);
     expect(dy(tester, find.byTooltip('Undo')), row);
-    await pump(tester, width: 599);
+    await pump(tester, width: 647);
     expect(height(tester), 200);
   });
 
@@ -134,6 +136,25 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  testWidgets('(m) Invert stands right of Area, off while it cannot be done', (
+    tester,
+  ) async {
+    final invert = find.byTooltip('Invert');
+    await pump(tester);
+    expect(dy(tester, invert), dy(tester, find.byType(Slider)));
+    expect(tester.getCenter(invert).dx, 390 - 8 - 24);
+    await pump(tester, width: 800);
+    expect(
+      tester.getCenter(find.byTooltip('Undo')) - tester.getCenter(invert),
+      const Offset(48, 0),
+    );
+    await tester.tap(invert);
+    expect(log, ['invert']);
+    await pump(tester, canInvert: false);
+    await tester.tap(invert, warnIfMissed: false);
+    expect(log, ['invert']);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('(j) About works while the object is looked for', (tester) async {
     await pump(tester, about: true, analysing: true);
@@ -183,6 +204,7 @@ void main() {
     await tester.tap(find.text('Exclude'), warnIfMissed: false);
     await tester.tap(find.byTooltip('Undo'), warnIfMissed: false);
     await tester.tap(find.byTooltip('Redo'), warnIfMissed: false);
+    await tester.tap(find.byTooltip('Invert'), warnIfMissed: false);
     await tester.drag(find.byType(Slider), const Offset(60, 0));
     await tester.tap(find.text('Save'), warnIfMissed: false);
     expect(log, isEmpty);

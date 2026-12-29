@@ -94,6 +94,40 @@ void main() {
       expect(o.bounds, const ui.Rect.fromLTRB(0, 0, 0.5, 1));
     });
 
+    test('(l) inverted, the PNG holds the rest of the picture', () async {
+      final picture = await halvesImage(400, 400);
+      final o = (await renderer.cut(
+        leftHalf(),
+        cut: 0.4,
+        halfWidth: 0.1,
+        seeds: const [SelectionPoint.include(0.1, 0.5)],
+        inverted: true,
+      ))!;
+      expect(o.bounds, const ui.Rect.fromLTRB(0.5, 0, 1, 1));
+      final png = await decode(await renderer.encodePng(picture, o));
+      expect((png.width, png.height), (200, 400));
+      expect(await pixel(png, 180, 200), [0, 255, 0, 255]);
+    });
+
+    test('(m) tells how much of the probed spot is kept', () async {
+      Future<int?> probed(
+        SelectionPoint? probe, {
+        bool inverted = false,
+      }) async => (await renderer.cut(
+        leftHalf(),
+        cut: 0.4,
+        halfWidth: 0.1,
+        seeds: const [SelectionPoint.include(0.1, 0.5)],
+        inverted: inverted,
+        probe: probe,
+      ))!.probed;
+      const inLeft = SelectionPoint.include(0.3, 0.9);
+      expect(await probed(null), isNull);
+      expect(await probed(inLeft), 255);
+      expect(await probed(inLeft, inverted: true), 0);
+      expect(await probed(const SelectionPoint.include(1, 1)), 0);
+    });
+
     test('(i) the PNG is the object at the picture\'s own size', () async {
       final picture = await halvesImage(400, 400);
       final o = (await renderer.cut(

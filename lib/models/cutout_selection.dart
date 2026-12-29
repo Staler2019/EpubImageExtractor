@@ -1,7 +1,12 @@
 import 'package:flutter/foundation.dart';
 
 /// Whether a tapped point belongs to the object or must stay out of it.
-enum PointMode { include, exclude }
+enum PointMode {
+  include,
+  exclude;
+
+  PointMode get opposite => this == include ? exclude : include;
+}
 
 /// A tapped point on a picture, in fractions of its width and height.
 @immutable
@@ -20,6 +25,9 @@ class SelectionPoint {
   final double y;
   final PointMode mode;
 
+  /// The same place, meant the other way round.
+  SelectionPoint get opposite => SelectionPoint.of(mode.opposite, x, y);
+
   @override
   bool operator ==(Object other) =>
       other is SelectionPoint &&
@@ -34,14 +42,18 @@ class SelectionPoint {
   String toString() => '${mode.name}($x, $y)';
 }
 
-/// What the user asked to cut out: the tapped points, and the confidence at
-/// which the engine's soft mask is cut.
+/// What the user asked to cut out: the tapped points, the confidence at which
+/// the engine's soft mask is cut, and whether the object is kept or the rest.
+///
+/// The points are kept as the engine takes them: an included one is on the
+/// object, also while [inverted]. [toBase] and [markers] translate.
 @immutable
 class CutoutSelection {
   CutoutSelection._(
     List<SelectionPoint> points,
     this.cut, {
     required this.cutTouched,
+    this.inverted = false,
   }) : points = List.unmodifiable(points);
 
   /// The selection of the long press that started the cutout.
@@ -59,14 +71,27 @@ class CutoutSelection {
   /// Whether the user moved the Area slider; the cut is then theirs.
   final bool cutTouched;
 
-  /// The Area slider's value: a lower cut keeps a larger area.
-  double get area => 100 * (1 - cut);
+  /// Whether the object is left out and the rest of the picture kept.
+  final bool inverted;
+
+  /// The Area slider's value, larger where more is kept: a lower cut makes the
+  /// object larger, and the rest smaller.
+  double get area => inverted ? minArea + 100 * cut : 100 * (1 - cut);
+
+  /// [point] as the user means it, turned into one of [points].
+  SelectionPoint toBase(SelectionPoint point) =>
+      inverted ? point.opposite : point;
+
+  /// The points to show, as the user means them; the long press has none.
+  List<SelectionPoint> get markers => [
+    for (final p in points.skip(1)) inverted ? p.opposite : p,
+  ];
 
   Iterable<SelectionPoint> get included =>
       points.where((p) => p.mode == PointMode.include);
 
-  /// Adds [point]. An included one moves the cut to [cutAfterInclude], unless
-  /// the user has set the area.
+  /// Adds [point], one of [toBase]. An included one moves the cut to
+  /// [cutAfterInclude], unless the user has set the area.
   CutoutSelection addPoint(
     SelectionPoint point, {
     required double cutAfterInclude,
@@ -76,13 +101,26 @@ class CutoutSelection {
       [...points, point],
       moves ? cutAfterInclude : cut,
       cutTouched: cutTouched,
+      inverted: inverted,
     );
   }
 
   /// Sets the cut from the Area slider.
-  CutoutSelection withArea(double area) => CutoutSelection._(
+  CutoutSelection withArea(double area) {
+    final kept = area.clamp(minArea, maxArea);
+    return CutoutSelection._(
+      points,
+      inverted ? (kept - minArea) / 100 : 1 - kept / 100,
+      cutTouched: true,
+      inverted: inverted,
+    );
+  }
+
+  /// Swaps what is kept and what is left out, along the same edge.
+  CutoutSelection invert() => CutoutSelection._(
     points,
-    1 - area.clamp(minArea, maxArea) / 100,
-    cutTouched: true,
+    cut,
+    cutTouched: cutTouched,
+    inverted: !inverted,
   );
 }

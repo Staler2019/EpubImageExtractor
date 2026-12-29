@@ -99,6 +99,36 @@ CutoutShape? cleanAlphaMask(
   );
 }
 
+/// [shape], or what it leaves out when [inverted]. Null when nothing is kept.
+CutoutShape? applyLassoRegions(CutoutShape shape, {required bool inverted}) {
+  if (!inverted) return shape;
+  final w = shape.width;
+  final h = shape.height;
+  final out = Uint8List(w * h);
+  var minX = w, minY = h, maxX = -1, maxY = -1;
+  for (var y = 0, i = 0; y < h; y++) {
+    for (var x = 0; x < w; x++, i++) {
+      final a = 255 - shape.alpha[i];
+      if (a < _minAlpha) continue;
+      out[i] = a;
+      if (x < minX) minX = x;
+      if (x >= maxX) maxX = x + 1;
+      if (y < minY) minY = y;
+      maxY = y + 1;
+    }
+  }
+  if (maxX < 0) return null;
+  return CutoutShape(
+    width: w,
+    height: h,
+    alpha: out,
+    left: minX,
+    top: minY,
+    right: maxX,
+    bottom: maxY,
+  );
+}
+
 /// Whether cutting [mask] at [cut] takes in [point]: at least as sure as the
 /// cut, and not so faint that it is dropped.
 bool takesIn(

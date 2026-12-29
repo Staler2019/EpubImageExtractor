@@ -861,6 +861,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
               onAbout: _hasAbout ? _openAbout : null,
               onUndo: state.canUndo ? _cutout.undo : null,
               onRedo: state.canRedo ? _cutout.redo : null,
+              onInvert: state.canInvert ? _cutout.invert : null,
               onClose: _cutout.close,
               onSave: state.busy || _savingCutout ? null : _saveCutout,
             ),
@@ -910,6 +911,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
                   }
                   final s = _scale * (1 - f * 0.3);
                   final lifting = _cutout.picture;
+                  final selection = _cutout.state.current?.selection;
                   if (lifting != null && !widget.hidePicture) {
                     child = Stack(
                       fit: StackFit.expand,
@@ -920,9 +922,8 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
                           scale: s,
                           pressed: _cutout.state.pressed,
                           object: _cutout.object,
-                          points:
-                              _cutout.state.current?.selection.points ??
-                              const [],
+                          markers: selection?.markers ?? const [],
+                          inverted: selection?.inverted ?? false,
                         ),
                       ],
                     );

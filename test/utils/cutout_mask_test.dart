@@ -99,4 +99,55 @@ void main() {
     final m = maskOf(['99', '99']);
     expect(clean(m, const [SelectionPoint.include(1, 1)]), isNotNull);
   });
+
+  group('applyLassoRegions', () {
+    test('(k) inverted keeps what was left out, with its own box', () {
+      final m = maskOf(['99999', '93000', '99999']);
+      final shape = clean(m, [at(m, 0, 0)], cut: 0.3)!;
+      final turned = applyLassoRegions(shape, inverted: true)!;
+      expect(shown(turned), ['.....', '.####', '.....']);
+      for (var i = 0; i < 15; i++) {
+        final rest = 255 - shape.alpha[i];
+        expect(turned.alpha[i], rest < 13 ? 0 : rest, reason: 'pixel $i');
+      }
+      expect(
+        (turned.left, turned.top, turned.right, turned.bottom),
+        (1, 1, 5, 2),
+      );
+    });
+
+    test('(n) the box holds every row, not only the last', () {
+      final m = maskOf(['900', '999', '099']);
+      final turned = applyLassoRegions(
+        clean(m, [at(m, 0, 0)])!,
+        inverted: true,
+      )!;
+      expect(shown(turned), ['.##', '...', '#..']);
+      expect((turned.left, turned.right), (0, 3));
+      expect((turned.top, turned.bottom), (0, 3));
+    });
+
+    test('(o) what is left of an all but opaque pixel is dropped', () {
+      // Cut at 0.4 with half a width of 0.1, 0.482 is 91 % opaque, 0.498 99 %.
+      final m = ConfidenceMask(3, 1, Uint8List.fromList([255, 123, 127]));
+      final shape = clean(m, [at(m, 0, 0)])!;
+      expect(shape.alpha[2], inInclusiveRange(243, 254));
+      final turned = applyLassoRegions(shape, inverted: true)!;
+      expect(shown(turned), ['.#.']);
+    });
+
+    test('(l) not inverted, the shape stays as it is', () {
+      final m = maskOf(['90']);
+      final shape = clean(m, [at(m, 0, 0)])!;
+      final same = applyLassoRegions(shape, inverted: false)!;
+      expect(same.alpha, shape.alpha);
+      expect((same.left, same.right), (0, 1));
+    });
+
+    test('(m) when everything was kept, inverting leaves nothing', () {
+      final m = maskOf(['99', '99']);
+      final shape = clean(m, [at(m, 0, 0)])!;
+      expect(applyLassoRegions(shape, inverted: true), isNull);
+    });
+  });
 }

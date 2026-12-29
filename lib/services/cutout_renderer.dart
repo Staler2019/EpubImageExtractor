@@ -20,7 +20,7 @@ class CutoutPixels {
 
 /// An object lifted out of a picture.
 class CutoutObject {
-  const CutoutObject({required this.alpha, required this.bounds});
+  const CutoutObject({required this.alpha, required this.bounds, this.probed});
 
   /// White, as opaque as the object is; the picture's shape at the engine's
   /// size.
@@ -28,6 +28,9 @@ class CutoutObject {
 
   /// The box around the object, in fractions of the picture.
   final ui.Rect bounds;
+
+  /// The opacity, 0 to 255, at the spot asked for with the cut.
+  final int? probed;
 
   void dispose() => alpha.dispose();
 }
@@ -70,18 +73,24 @@ class CutoutRenderer {
     }
   }
 
-  /// The object of [mask] under [seeds], or null when there is none.
+  /// The object of [mask] under [seeds], or the rest of the picture when
+  /// [inverted]. Null when there is none. The result tells the opacity at
+  /// [probe].
   Future<CutoutObject?> cut(
     ConfidenceMask mask, {
     required double cut,
     required double halfWidth,
     required Iterable<SelectionPoint> seeds,
+    bool inverted = false,
+    SelectionPoint? probe,
   }) async {
     final made = await compute(_shape, (
       mask: mask,
       cut: cut,
       halfWidth: halfWidth,
       seeds: seeds.toList(),
+      inverted: inverted,
+      probe: probe,
     ));
     if (made == null) return null;
     final done = Completer<ui.Image>();
@@ -92,7 +101,11 @@ class CutoutRenderer {
       ui.PixelFormat.rgba8888,
       done.complete,
     );
-    return CutoutObject(alpha: await done.future, bounds: made.bounds);
+    return CutoutObject(
+      alpha: await done.future,
+      bounds: made.bounds,
+      probed: made.probed,
+    );
   }
 
   /// The object as a transparent PNG, cropped to its box, at the resolution
@@ -151,17 +164,23 @@ typedef _ShapeRequest = ({
   double cut,
   double halfWidth,
   List<SelectionPoint> seeds,
+  bool inverted,
+  SelectionPoint? probe,
 });
 
 /// Runs in a background isolate: the shape as premultiplied white pixels.
-({Uint8List rgba, ui.Rect bounds})? _shape(_ShapeRequest r) {
-  final shape = cleanAlphaMask(
+({Uint8List rgba, ui.Rect bounds, int? probed})? _shape(_ShapeRequest r) {
+  final object = cleanAlphaMask(
     r.mask,
     cut: r.cut,
     halfWidth: r.halfWidth,
     seeds: r.seeds,
   );
+  if (object == null) return null;
+  final shape = applyLassoRegions(object, inverted: r.inverted);
   if (shape == null) return null;
+  final probe = r.probe;
+  final probed = probe == null ? null : r.mask.indexAt(probe.x, probe.y);
   final pixels = Uint32List(shape.alpha.length);
   for (var i = 0; i < pixels.length; i++) {
     pixels[i] = shape.alpha[i] * 0x01010101;
@@ -174,5 +193,6 @@ typedef _ShapeRequest = ({
       shape.right / shape.width,
       shape.bottom / shape.height,
     ),
+    probed: probed == null ? null : shape.alpha[probed],
   );
 }

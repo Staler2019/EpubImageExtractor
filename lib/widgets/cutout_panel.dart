@@ -14,6 +14,7 @@ class CutoutPanel extends StatelessWidget {
     required this.onAreaEnd,
     required this.onUndo,
     required this.onRedo,
+    required this.onInvert,
     required this.onClose,
     required this.onSave,
     this.onAbout,
@@ -40,6 +41,9 @@ class CutoutPanel extends StatelessWidget {
   /// Null while there is nothing to bring back.
   final VoidCallback? onRedo;
 
+  /// Swaps what is kept and what is left out; null while that cannot be done.
+  final VoidCallback? onInvert;
+
   final VoidCallback onClose;
 
   /// Tells what the cutout sends; null where it sends nothing.
@@ -52,7 +56,7 @@ class CutoutPanel extends StatelessWidget {
   final double minHeight;
 
   /// From this width on, the controls share one row.
-  static const double _oneRowWidth = 600;
+  static const double _oneRowWidth = 648;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +93,7 @@ class CutoutPanel extends StatelessWidget {
         const SizedBox(width: 24),
         Expanded(child: _areaRow(cs)),
         const SizedBox(width: 24),
+        _invert(cs),
         _undo(cs),
         _redo(cs),
       ],
@@ -109,8 +114,13 @@ class CutoutPanel extends StatelessWidget {
       ),
     ),
     Padding(
-      padding: const EdgeInsets.only(left: 16, top: 6, bottom: 6),
-      child: _areaRow(cs),
+      padding: const EdgeInsets.only(left: 16, top: 6, right: 8, bottom: 6),
+      child: Row(
+        children: [
+          Expanded(child: _areaRow(cs)),
+          _invert(cs),
+        ],
+      ),
     ),
   ];
 
@@ -180,6 +190,14 @@ class CutoutPanel extends StatelessWidget {
         onPressed: onAbout,
       ),
   ];
+
+  Widget _invert(ColorScheme cs) => IconButton(
+    color: cs.onSurface,
+    visualDensity: VisualDensity.standard,
+    icon: const Icon(Icons.swap_horiz),
+    tooltip: 'Invert',
+    onPressed: analysing ? null : onInvert,
+  );
 
   Widget _undo(ColorScheme cs) => IconButton(
     color: cs.onSurface,

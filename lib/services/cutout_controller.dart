@@ -12,7 +12,8 @@ import 'cutout_renderer.dart';
 import 'segmentation_engine.dart';
 
 /// Runs the cutout of one viewer: the long press that lifts an object, the
-/// points and the area that refine it, undo and redo, and the finished PNG.
+/// points and the area that refine it, keeping the rest instead, undo and redo,
+/// and the finished PNG.
 class CutoutController extends ChangeNotifier {
   CutoutController({
     required SegmentationEngine engine,
@@ -82,14 +83,14 @@ class CutoutController extends ChangeNotifier {
       if (run != _run) return;
       await _engine.load(pixels.rgba, pixels.width, pixels.height);
       if (run != _run) return;
-      final found = await _find(selection);
+      final (:mask, :object) = await _find(selection);
       if (run != _run) {
-        found?.object.dispose();
+        object?.dispose();
         return;
       }
-      if (found != null) {
-        _object = found.object;
-        _set(CutoutState.lifted(found.step));
+      if (mask != null && object != null) {
+        _object = object;
+        _set(CutoutState.lifted(CutoutStep(selection: selection, mask: mask)));
         return;
       }
       notice = const CutoutNotice.notFound();
@@ -127,37 +128,34 @@ class CutoutController extends ChangeNotifier {
     _set(_state.copyWith(busy: true, pressed: point));
     CutoutNotice notice;
     try {
-      final found = await _find(
-        current.selection.addPoint(
-          point,
-          cutAfterInclude: _engine.traits.addTapCut,
-        ),
+      final based = current.selection.toBase(point);
+      final selection = current.selection.addPoint(
+        based,
+        cutAfterInclude: _engine.traits.addTapCut,
       );
+      final (:mask, :object) = await _find(selection, probe: point);
       if (run != _run) {
-        found?.object.dispose();
+        object?.dispose();
         return;
       }
-      final including = point.mode == PointMode.include;
-      if (found != null) {
-        final (:step, :object) = found;
-        if (!including ||
-            takesIn(
-              step.mask,
-              point,
-              cut: step.selection.cut,
-              halfWidth: _engine.traits.halfWidth,
-            )) {
+      if (_isTaken(point, based, selection, mask, object)) {
+        if (mask != null && object != null) {
+          final step = CutoutStep(selection: selection, mask: mask);
           _replaceObject(object, _state.push(step));
           return;
         }
+        notice = const CutoutNotice.notFound();
+      } else {
         // The marker would claim what the object does not show.
-        object.dispose();
+        object?.dispose();
+        final area = current.selection.area;
+        notice = CutoutNotice.notTaken(
+          point.mode,
+          areaLeft: point.mode == PointMode.include
+              ? area < CutoutSelection.maxArea
+              : area > CutoutSelection.minArea,
+        );
       }
-      notice = including
-          ? CutoutNotice.notIncluded(
-              largerAreaLeft: current.selection.area < CutoutSelection.maxArea,
-            )
-          : const CutoutNotice.notFound();
     } catch (e) {
       if (run != _run) return;
       if (_isWithdrawn(e)) return close();
@@ -166,6 +164,29 @@ class CutoutController extends ChangeNotifier {
           : _failed(_reason(e));
     }
     _set(_state.copyWith(busy: false, notice: notice));
+  }
+
+  /// Whether [point], added to the engine's points as [based], did what the
+  /// user meant. Not checked for one that takes away from the object itself.
+  bool _isTaken(
+    SelectionPoint point,
+    SelectionPoint based,
+    CutoutSelection selection,
+    ConfidenceMask? mask,
+    CutoutObject? object,
+  ) {
+    if (based.mode == PointMode.include) {
+      return mask != null &&
+          takesIn(
+            mask,
+            based,
+            cut: selection.cut,
+            halfWidth: _engine.traits.halfWidth,
+          );
+    }
+    // A sure spot apart from the object is kept too, so the mask cannot tell.
+    final kept = point.mode == PointMode.include ? object?.probed : null;
+    return kept == null || kept >= 128;
   }
 
   bool _cutting = false;
@@ -246,7 +267,18 @@ class CutoutController extends ChangeNotifier {
     if (_state.canRedo) await _moveTo(_state.redo());
   }
 
-  /// Shows the current step of [target], one that was on screen before.
+  /// Keeps what is left out now, and leaves out the rest: one step.
+  Future<void> invert() async {
+    final current = _state.current;
+    if (current == null || !_state.canInvert) return;
+    await _moveTo(
+      _state.push(
+        CutoutStep(selection: current.selection.invert(), mask: current.mask),
+      ),
+    );
+  }
+
+  /// Shows the current step of [target], unless it keeps nothing.
   Future<void> _moveTo(CutoutState target) async {
     if (_dragged != null) return;
     final run = ++_run;
@@ -258,7 +290,12 @@ class CutoutController extends ChangeNotifier {
         object?.dispose();
         return;
       }
-      _replaceObject(object ?? _object!, target);
+      if (object != null) {
+        _replaceObject(object, target);
+      } else {
+        const notice = CutoutNotice.notFound();
+        _set(_state.copyWith(busy: false, notice: notice));
+      }
     } catch (e) {
       if (run != _run) return;
       _set(_state.copyWith(busy: false, notice: _failed(_reason(e))));
@@ -283,23 +320,29 @@ class CutoutController extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<({CutoutStep step, CutoutObject object})?> _find(
-    CutoutSelection selection,
-  ) async {
+  /// The engine's mask for [selection], and what it keeps; each null when there
+  /// is none.
+  Future<({ConfidenceMask? mask, CutoutObject? object})> _find(
+    CutoutSelection selection, {
+    SelectionPoint? probe,
+  }) async {
     final mask = await _engine.segment(selection.points);
-    if (mask == null) return null;
-    final step = CutoutStep(selection: selection, mask: mask);
-    final object = await _cut(mask, selection);
-    return object == null ? null : (step: step, object: object);
+    if (mask == null) return (mask: null, object: null);
+    return (mask: mask, object: await _cut(mask, selection, probe: probe));
   }
 
-  Future<CutoutObject?> _cut(ConfidenceMask mask, CutoutSelection selection) =>
-      _renderer.cut(
-        mask,
-        cut: selection.cut,
-        halfWidth: _engine.traits.halfWidth,
-        seeds: selection.included,
-      );
+  Future<CutoutObject?> _cut(
+    ConfidenceMask mask,
+    CutoutSelection selection, {
+    SelectionPoint? probe,
+  }) => _renderer.cut(
+    mask,
+    cut: selection.cut,
+    halfWidth: _engine.traits.halfWidth,
+    seeds: selection.included,
+    inverted: selection.inverted,
+    probe: probe,
+  );
 
   void _set(CutoutState state) {
     _state = state;

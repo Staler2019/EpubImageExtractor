@@ -138,6 +138,10 @@ IconButton undoButton(WidgetTester t) =>
 IconButton redoButton(WidgetTester t) =>
     t.widget<IconButton>(inPanel(find.widgetWithIcon(IconButton, Icons.redo)));
 
+IconButton invertButton(WidgetTester t) => t.widget<IconButton>(
+  inPanel(find.widgetWithIcon(IconButton, Icons.swap_horiz)),
+);
+
 Matrix4 pageTransform(WidgetTester tester) => tester
     .widget<Transform>(find.byKey(const Key('viewer-current-transform')))
     .transform;
@@ -466,7 +470,10 @@ void main() {
       await tester.pump();
       await until(tester, () => engine.asked.length == 3 && isLifted(tester));
       expect(engine.asked.last.last, const SelectionPoint.exclude(0.25, 0.75));
-      expect(tester.widget<CutoutLayer>(layer).points, hasLength(3));
+      expect(tester.widget<CutoutLayer>(layer).markers, const [
+        SelectionPoint.include(0.75, 0.25),
+        SelectionPoint.exclude(0.25, 0.75),
+      ]);
 
       // 25 px above the picture.
       await tester.tapAt(on(tester, 0.5, 0) - const Offset(0, 25));
@@ -568,6 +575,50 @@ void main() {
       await until(tester, () => box() == after.$2);
       expect(area(), after.$1);
       expect(redoButton(tester).onPressed, isNull);
+    });
+
+    testWidgets('(ar) Invert keeps the rest; Include still means keep', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      final late = Completer<void>();
+      engine.answer = (points) async {
+        await late.future;
+        return engine.half(points);
+      };
+      await press(tester, on(tester, 0.25, 0.5));
+      expect(invertButton(tester).onPressed, isNull);
+      late.complete();
+      await until(tester, () => isLifted(tester));
+      await tester.tapAt(on(tester, 0.25, 0.75));
+      await tester.pump();
+      expect(invertButton(tester).onPressed, isNull, reason: 'busy');
+      await until(tester, () => isLifted(tester));
+      CutoutLayer shown() => tester.widget<CutoutLayer>(layer);
+      expect(shown().object!.bounds, const Rect.fromLTRB(0, 0, 0.5, 1));
+      expect(shown().inverted, isFalse);
+
+      await tester.tap(inPanel(find.byTooltip('Invert')));
+      await until(tester, () => shown().inverted && isLifted(tester));
+      expect(shown().object!.bounds, const Rect.fromLTRB(0.5, 0, 1, 1));
+      expect(shown().markers, const [SelectionPoint.exclude(0.25, 0.75)]);
+      expect(tester.widget<CutoutPanel>(panel).mode, PointMode.include);
+
+      engine.answer = (points) => ConfidenceMask(
+        200,
+        200,
+        Uint8List.fromList([
+          for (var i = 0; i < 40000; i++) i % 200 < 60 ? 255 : 0,
+        ]),
+      );
+      await tester.tapAt(on(tester, 0.4, 0.25));
+      await tester.pump();
+      await until(
+        tester,
+        () => shown().markers.length == 2 && isLifted(tester),
+      );
+      expect(shown().markers.last, const SelectionPoint.include(0.4, 0.25));
+      expect(shown().object!.bounds.left, 0.3);
     });
 
     testWidgets('(k) Close puts the object down; the next press starts over', (
