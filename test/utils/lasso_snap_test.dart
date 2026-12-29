@@ -235,8 +235,10 @@ void main() {
     }
 
     test('(k) an edge up to three times as far is found', () {
-      final snapped = snap(ring(360, 30), circle(41), 4);
-      expect(iou(snapped, circle(30)), greaterThan(0.9));
+      for (final loop in [circle(41), circle(41).reversed.toList()]) {
+        final snapped = snap(ring(360, 30), loop, 4);
+        expect(iou(snapped, circle(30)), greaterThan(0.9));
+      }
     });
 
     test('(l) with too little of it on an edge the line stays', () {
@@ -303,6 +305,25 @@ void main() {
       expect(xs.reduce(math.max), closeTo(200, 2));
       expect(ys.reduce(math.min), closeTo(56, 2));
       expect(ys.reduce(math.max), closeTo(200, 2));
+    });
+
+    test('(t) a slim loop over one edge does not fall flat on it', () {
+      final halves = paint((x, y) => x < 60 ? 0x402820 : 0xF0D0C0);
+      final drawn = [
+        for (var d = 0; d < 360; d += 5)
+          Offset(
+            60 + 11 * math.cos(d * math.pi / 180),
+            60 + 40 * math.sin(d * math.pi / 180),
+          ),
+      ];
+      for (final loop in [drawn, drawn.reversed.toList()]) {
+        expect(iou(snap(halves, loop, 4), drawn), greaterThan(0.8));
+      }
+    });
+
+    test('(u) a loop may shrink to little more than half', () {
+      final snapped = snap(ring(360, 30), circle(41), 4);
+      expect(iou(snapped, circle(41)), inInclusiveRange(0.5, 0.6));
     });
 
     test('(p) what follows the border does not count', () {

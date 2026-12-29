@@ -17,9 +17,10 @@ double lassoSnapMargin(double band) => (_wider + 1) * band + _edgeMargin;
 /// near it: at most [band] pixels away, and where there is no edge it stays.
 ///
 /// A loop drawn too far off meets few edges there. It is moved up to three
-/// times as far when that puts most of it on one; always looking that far
-/// draws small things to what lies beside them. Measured on hand-marked book
-/// pages: see the ledger of feat/cutout-lasso.
+/// times as far when that puts most of it on one and leaves it at least half
+/// as large; always looking that far draws small things to what lies beside
+/// them. Measured on hand-marked book pages: see the ledger of
+/// feat/cutout-lasso.
 List<Offset> snapLassoToEdges(
   Uint8List rgba,
   int width,
@@ -40,7 +41,20 @@ List<Offset> snapLassoToEdges(
   final (near, share) = within(band);
   if (share >= enough) return near;
   final (far, farShare) = within(_wider * band);
-  return farShare >= enoughWider ? far : near;
+  // A slim loop over an edge would fall flat on it from both sides.
+  final keeps = _area(far) >= _area(line) / 2;
+  return farShare >= enoughWider && keeps ? far : near;
+}
+
+/// The area inside [loop].
+double _area(List<Offset> loop) {
+  var twice = 0.0;
+  var p = loop.last;
+  for (final q in loop) {
+    twice += p.dx * q.dy - q.dx * p.dy;
+    p = q;
+  }
+  return twice.abs() / 2;
 }
 
 /// The share of [line] that is on one of [edges]. What is less than [border]
