@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'lasso_region.dart';
+
 /// Whether a tapped point belongs to the object or must stay out of it.
 enum PointMode {
   include,
@@ -43,18 +45,22 @@ class SelectionPoint {
 }
 
 /// What the user asked to cut out: the tapped points, the confidence at which
-/// the engine's soft mask is cut, and whether the object is kept or the rest.
+/// the engine's soft mask is cut, the regions drawn over the result, and
+/// whether the object is kept or the rest.
 ///
-/// The points are kept as the engine takes them: an included one is on the
-/// object, also while [inverted]. [toBase] and [markers] translate.
+/// Points and regions are kept as the engine takes them: an included one is on
+/// the object, also while [inverted]. [baseMode], [toBase] and [markers]
+/// translate.
 @immutable
 class CutoutSelection {
   CutoutSelection._(
     List<SelectionPoint> points,
     this.cut, {
     required this.cutTouched,
+    List<LassoRegion> regions = const [],
     this.inverted = false,
-  }) : points = List.unmodifiable(points);
+  }) : points = List.unmodifiable(points),
+       regions = List.unmodifiable(regions);
 
   /// The selection of the long press that started the cutout.
   factory CutoutSelection.first(SelectionPoint point, {required double cut}) =>
@@ -64,6 +70,9 @@ class CutoutSelection {
   static const double maxArea = 100;
 
   final List<SelectionPoint> points;
+
+  /// Added to the object or taken away from it, in this order.
+  final List<LassoRegion> regions;
 
   /// Mask confidence below which a pixel is left out, 0 to 1.
   final double cut;
@@ -78,20 +87,34 @@ class CutoutSelection {
   /// object larger, and the rest smaller.
   double get area => inverted ? minArea + 100 * cut : 100 * (1 - cut);
 
+  /// What [mode], as the user means it, does to the object.
+  PointMode baseMode(PointMode mode) => inverted ? mode.opposite : mode;
+
   /// [point] as the user means it, turned into one of [points].
   SelectionPoint toBase(SelectionPoint point) =>
       inverted ? point.opposite : point;
 
-  /// The points to show, as the user means them; the long press has none.
+  /// The points and regions to show, as the user means them. The long press has
+  /// none, nor has what a later region undid.
   List<SelectionPoint> get markers => [
-    for (final p in points.skip(1)) inverted ? p.opposite : p,
-  ];
+    for (final p in points.skip(1))
+      if (!_isUndone(p, regions)) p,
+    for (final (i, r) in regions.indexed)
+      if (!_isUndone(r.marker, regions.skip(i + 1))) r.marker,
+  ].map(toBase).toList();
+
+  static bool _isUndone(SelectionPoint p, Iterable<LassoRegion> later) =>
+      later.any((r) => r.mode != p.mode && r.covers(p));
+
+  /// Whether [point] lies in a region.
+  bool isInRegion(SelectionPoint point) => regions.any((r) => r.covers(point));
 
   Iterable<SelectionPoint> get included =>
       points.where((p) => p.mode == PointMode.include);
 
   /// Adds [point], one of [toBase]. An included one moves the cut to
-  /// [cutAfterInclude], unless the user has set the area.
+  /// [cutAfterInclude], unless the user has set the area. Regions around it
+  /// that say the opposite go.
   CutoutSelection addPoint(
     SelectionPoint point, {
     required double cutAfterInclude,
@@ -101,9 +124,22 @@ class CutoutSelection {
       [...points, point],
       moves ? cutAfterInclude : cut,
       cutTouched: cutTouched,
+      regions: [
+        for (final r in regions)
+          if (!_isUndone(point, [r])) r,
+      ],
       inverted: inverted,
     );
   }
+
+  /// Adds [region], of the mode [baseMode] gives.
+  CutoutSelection addRegion(LassoRegion region) => CutoutSelection._(
+    points,
+    cut,
+    cutTouched: cutTouched,
+    regions: [...regions, region],
+    inverted: inverted,
+  );
 
   /// Sets the cut from the Area slider.
   CutoutSelection withArea(double area) {
@@ -112,6 +148,7 @@ class CutoutSelection {
       points,
       inverted ? (kept - minArea) / 100 : 1 - kept / 100,
       cutTouched: true,
+      regions: regions,
       inverted: inverted,
     );
   }
@@ -121,6 +158,7 @@ class CutoutSelection {
     points,
     cut,
     cutTouched: cutTouched,
+    regions: regions,
     inverted: !inverted,
   );
 }

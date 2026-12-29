@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/confidence_mask.dart';
 import 'package:epud_image_extractor/models/cutout_selection.dart';
+import 'package:epud_image_extractor/models/lasso_region.dart';
 import 'package:epud_image_extractor/utils/cutout_mask.dart';
 
 /// A mask from rows of digits: 0 is confidence 0, 9 is 1.
@@ -134,6 +135,70 @@ void main() {
       expect(shape.alpha[2], inInclusiveRange(243, 254));
       final turned = applyLassoRegions(shape, inverted: true)!;
       expect(shown(turned), ['.#.']);
+    });
+
+    /// Pixels [l] to [r] and [t] to [b] of a 4 x 2 mask.
+    LassoRegion part(PointMode mode, double l, double t, double r, double b) =>
+        LassoRegion.of(mode, [
+          Offset(l / 4, t / 2),
+          Offset(r / 4, t / 2),
+          Offset(r / 4, b / 2),
+          Offset(l / 4, b / 2),
+        ]);
+
+    CutoutShape left() {
+      final m = maskOf(['9900', '9900']);
+      return clean(m, [at(m, 0, 0)])!;
+    }
+
+    test('(p) regions add and take away, in order', () {
+      final add = part(PointMode.include, 1, 0, 4, 1);
+      final away = part(PointMode.exclude, 0, 0, 3, 1);
+      final one = applyLassoRegions(
+        left(),
+        regions: [add, away],
+        inverted: false,
+      )!;
+      expect(shown(one), ['...#', '##..']);
+      expect((one.left, one.top, one.right, one.bottom), (0, 0, 4, 2));
+      final other = applyLassoRegions(
+        left(),
+        regions: [away, add],
+        inverted: false,
+      )!;
+      expect(shown(other), ['.###', '##..']);
+    });
+
+    test('(q) they are applied before inverting', () {
+      final turned = applyLassoRegions(
+        left(),
+        regions: [part(PointMode.exclude, 0, 0, 1, 2)],
+        inverted: true,
+      )!;
+      expect(shown(turned), ['#.##', '#.##']);
+    });
+
+    test('(r) the edge of a region is soft', () {
+      final half = applyLassoRegions(
+        left(),
+        regions: [
+          part(PointMode.exclude, 0, 0, 0.5, 1),
+          part(PointMode.include, 2, 0, 2.5, 1),
+          part(PointMode.include, 1, 0, 1.5, 1),
+        ],
+        inverted: false,
+      )!;
+      expect(half.alpha.take(4), [127, 255, 128, 0]);
+    });
+
+    test('(s) the box shrinks; with nothing left there is no shape', () {
+      final away = part(PointMode.exclude, 0, 0, 1, 2);
+      final s = left();
+      final rest = applyLassoRegions(s, regions: [away], inverted: false)!;
+      expect((rest.left, rest.right), (1, 2));
+      expect(shown(s), ['##..', '##..'], reason: 'the first shape');
+      final all = part(PointMode.exclude, 0, 0, 4, 2);
+      expect(applyLassoRegions(s, regions: [all], inverted: false), isNull);
     });
 
     test('(l) not inverted, the shape stays as it is', () {

@@ -1,8 +1,11 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show Offset;
 
 import '../models/confidence_mask.dart';
 import '../models/cutout_selection.dart';
+import '../models/lasso_region.dart';
+import 'lasso_fill.dart';
 
 /// The object cut out of a mask: an opacity per pixel, and the box around the
 /// kept pixels ([right] and [bottom] exclusive).
@@ -99,16 +102,38 @@ CutoutShape? cleanAlphaMask(
   );
 }
 
-/// [shape], or what it leaves out when [inverted]. Null when nothing is kept.
-CutoutShape? applyLassoRegions(CutoutShape shape, {required bool inverted}) {
-  if (!inverted) return shape;
+/// [shape] with each of [regions] added or taken away, in this order; when
+/// [inverted], what that leaves out. Null when nothing is kept.
+CutoutShape? applyLassoRegions(
+  CutoutShape shape, {
+  Iterable<LassoRegion> regions = const [],
+  required bool inverted,
+}) {
+  if (regions.isEmpty && !inverted) return shape;
   final w = shape.width;
   final h = shape.height;
+  final alpha = regions.isEmpty ? shape.alpha : Uint8List.fromList(shape.alpha);
+  for (final region in regions) {
+    final fill = rasterizeLasso(
+      [for (final p in region.outline) Offset(p.dx * w, p.dy * h)],
+      w,
+      h,
+    );
+    if (fill == null) continue;
+    final adds = region.mode == PointMode.include;
+    for (var y = 0, j = 0; y < fill.height; y++) {
+      var i = (fill.top + y) * w + fill.left;
+      for (var x = 0; x < fill.width; x++, i++, j++) {
+        final c = fill.coverage[j];
+        alpha[i] = adds ? math.max(alpha[i], c) : math.min(alpha[i], 255 - c);
+      }
+    }
+  }
   final out = Uint8List(w * h);
   var minX = w, minY = h, maxX = -1, maxY = -1;
   for (var y = 0, i = 0; y < h; y++) {
     for (var x = 0; x < w; x++, i++) {
-      final a = 255 - shape.alpha[i];
+      final a = inverted ? 255 - alpha[i] : alpha[i];
       if (a < _minAlpha) continue;
       out[i] = a;
       if (x < minX) minX = x;

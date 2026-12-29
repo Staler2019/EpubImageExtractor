@@ -1,6 +1,9 @@
+import 'dart:ui' show Rect;
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/cutout_selection.dart';
+import 'package:epud_image_extractor/models/lasso_region.dart';
 
 void main() {
   const person = SelectionPoint.include(0.3, 0.6);
@@ -62,6 +65,79 @@ void main() {
       cut: 0.4,
     ).addPoint(desk, cutAfterInclude: 0.4).addPoint(hair, cutAfterInclude: 0.4);
     expect(s.included, [person, hair]);
+  });
+
+  group('regions', () {
+    LassoRegion box(PointMode mode, double l, double t, double r, double b) {
+      final rect = Rect.fromLTRB(l, t, r, b);
+      return LassoRegion.of(mode, [
+        rect.topLeft,
+        rect.topRight,
+        rect.bottomRight,
+        rect.bottomLeft,
+      ]);
+    }
+
+    final first = CutoutSelection.first(person, cut: 0.18);
+    final away = box(PointMode.exclude, 0.1, 0.1, 0.5, 0.5);
+
+    test('(m) every step keeps them, in order; the cut stays', () {
+      final more = box(PointMode.include, 0.6, 0.6, 0.9, 0.9);
+      final s = first.addRegion(away).addRegion(more);
+      expect(s.regions, [away, more]);
+      expect(s.cut, 0.18);
+      expect(s.points, [person]);
+      expect(first.regions, isEmpty);
+      expect(() => s.regions.clear(), throwsUnsupportedError);
+      expect(s.withArea(40).regions, s.regions);
+      expect(s.invert().regions, s.regions);
+      expect(s.invert().addRegion(away).inverted, isTrue);
+      expect(s.withArea(40).addRegion(away).cutTouched, isTrue);
+      expect(s.addPoint(desk, cutAfterInclude: 0.5).regions, s.regions);
+    });
+
+    test('(n) a point in opposite ones takes them all away', () {
+      final again = box(PointMode.exclude, 0.3, 0.1, 0.6, 0.3);
+      final beside = box(PointMode.exclude, 0.7, 0.7, 0.9, 0.9);
+      final under = box(PointMode.include, 0.2, 0.1, 0.5, 0.4);
+      final s = first
+          .addRegion(under)
+          .addRegion(away)
+          .addRegion(again)
+          .addRegion(beside)
+          .addPoint(hair, cutAfterInclude: 0.5);
+      expect(s.regions, [under, beside]);
+      expect(s.points, [person, hair]);
+      expect(s.isInRegion(hair), isTrue);
+      expect(s.isInRegion(desk), isFalse);
+    });
+
+    test('(o) one of the same kind stays', () {
+      final s = first
+          .addRegion(away)
+          .addPoint(
+            const SelectionPoint.exclude(0.2, 0.2),
+            cutAfterInclude: 0.5,
+          );
+      expect(s.regions, [away]);
+    });
+
+    test('(p) each is marked, turned by invert', () {
+      final s = first.addRegion(away);
+      expect(s.markers, [away.marker]);
+      expect(away.marker.mode, PointMode.exclude);
+      expect(s.invert().markers, [away.marker.opposite]);
+    });
+
+    test('(q) what a later opposite one covers has no marker', () {
+      final s = first.addPoint(hair, cutAfterInclude: 0.5);
+      expect(s.addRegion(away).markers, [away.marker]);
+      final same = box(PointMode.include, 0.1, 0.1, 0.5, 0.5);
+      expect(s.addRegion(same).markers, [hair, same.marker]);
+      final small = box(PointMode.include, 0.25, 0.25, 0.35, 0.35);
+      expect(first.addRegion(small).addRegion(away).markers, [away.marker]);
+      expect(first.addRegion(away).addRegion(small).markers, [small.marker]);
+    });
   });
 
   group('inverted', () {

@@ -7,7 +7,9 @@ import 'package:flutter/foundation.dart';
 
 import '../models/confidence_mask.dart';
 import '../models/cutout_selection.dart';
+import '../models/lasso_region.dart';
 import '../utils/cutout_mask.dart';
+import '../utils/lasso_snap.dart';
 
 /// A picture's pixels as the engine takes them.
 class CutoutPixels {
@@ -73,14 +75,56 @@ class CutoutRenderer {
     }
   }
 
-  /// The object of [mask] under [seeds], or the rest of the picture when
-  /// [inverted]. Null when there is none. The result tells the opacity at
-  /// [probe].
+  /// [loop], in fractions of the picture, moved onto the edges at most [band]
+  /// of the [pixels] away.
+  Future<List<ui.Offset>> snap(
+    CutoutPixels pixels,
+    List<ui.Offset> loop, {
+    required double band,
+  }) async {
+    final w = pixels.width;
+    final h = pixels.height;
+    final line = [for (final p in loop) ui.Offset(p.dx * w, p.dy * h)];
+    // Only what lies near the loop goes to the isolate.
+    final margin = band + lassoSnapMargin;
+    final xs = line.map((p) => p.dx);
+    final ys = line.map((p) => p.dy);
+    final left = math.max(0, (xs.reduce(math.min) - margin).floor());
+    final top = math.max(0, (ys.reduce(math.min) - margin).floor());
+    final right = math.min(w, (xs.reduce(math.max) + margin).ceil());
+    final bottom = math.min(h, (ys.reduce(math.max) + margin).ceil());
+    final part = Uint8List((right - left) * (bottom - top) * 4);
+    final row = (right - left) * 4;
+    for (var y = top; y < bottom; y++) {
+      final from = (y * w + left) * 4;
+      part.setRange((y - top) * row, (y - top + 1) * row, pixels.rgba, from);
+    }
+    final corner = ui.Offset(left.toDouble(), top.toDouble());
+    final snapped = await compute(_snap, (
+      rgba: part,
+      width: right - left,
+      height: bottom - top,
+      loop: [for (final p in line) p - corner],
+      band: band,
+    ));
+    return [
+      for (final p in snapped)
+        ui.Offset(
+          ((p.dx + left) / w).clamp(0, 1),
+          ((p.dy + top) / h).clamp(0, 1),
+        ),
+    ];
+  }
+
+  /// The object of [mask] under [seeds] with [regions] added or taken away, or
+  /// the rest of the picture when [inverted]. Null when there is none. The
+  /// result tells the opacity at [probe].
   Future<CutoutObject?> cut(
     ConfidenceMask mask, {
     required double cut,
     required double halfWidth,
     required Iterable<SelectionPoint> seeds,
+    Iterable<LassoRegion> regions = const [],
     bool inverted = false,
     SelectionPoint? probe,
   }) async {
@@ -89,6 +133,7 @@ class CutoutRenderer {
       cut: cut,
       halfWidth: halfWidth,
       seeds: seeds.toList(),
+      regions: regions.toList(),
       inverted: inverted,
       probe: probe,
     ));
@@ -159,11 +204,23 @@ class CutoutRenderer {
   }
 }
 
+typedef _SnapRequest = ({
+  Uint8List rgba,
+  int width,
+  int height,
+  List<ui.Offset> loop,
+  double band,
+});
+
+List<ui.Offset> _snap(_SnapRequest r) =>
+    snapLassoToEdges(r.rgba, r.width, r.height, r.loop, band: r.band);
+
 typedef _ShapeRequest = ({
   ConfidenceMask mask,
   double cut,
   double halfWidth,
   List<SelectionPoint> seeds,
+  List<LassoRegion> regions,
   bool inverted,
   SelectionPoint? probe,
 });
@@ -177,7 +234,11 @@ typedef _ShapeRequest = ({
     seeds: r.seeds,
   );
   if (object == null) return null;
-  final shape = applyLassoRegions(object, inverted: r.inverted);
+  final shape = applyLassoRegions(
+    object,
+    regions: r.regions,
+    inverted: r.inverted,
+  );
   if (shape == null) return null;
   final probe = r.probe;
   final probed = probe == null ? null : r.mask.indexAt(probe.x, probe.y);

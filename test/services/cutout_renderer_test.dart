@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -5,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/confidence_mask.dart';
 import 'package:epud_image_extractor/models/cutout_selection.dart';
+import 'package:epud_image_extractor/models/lasso_region.dart';
 import 'package:epud_image_extractor/services/cutout_renderer.dart';
+import 'package:epud_image_extractor/utils/lasso_snap.dart';
 
 import '../helpers/cutout_fixture.dart';
 
@@ -61,6 +64,45 @@ void main() {
     expect(p.rgba.sublist(0, 4), [0, 0, 0, 255]);
   });
 
+  group('snap', () {
+    test('(o) a part of the picture gives what the whole would', () async {
+      final pixels = await renderer.readPixels(await halvesImage(200, 100));
+      // Round the right half's middle, 3 px over the change of colour.
+      const loop = [
+        ui.Offset(97, 30),
+        ui.Offset(150, 30),
+        ui.Offset(150, 70),
+        ui.Offset(97, 70),
+      ];
+      final whole = snapLassoToEdges(pixels.rgba, 200, 100, loop, band: 6);
+      final snapped = await renderer.snap(pixels, [
+        for (final p in loop) ui.Offset(p.dx / 200, p.dy / 100),
+      ], band: 6);
+      expect(snapped, hasLength(whole.length));
+      for (final (i, p) in snapped.indexed) {
+        expect(p.dx * 200, closeTo(whole[i].dx, 1e-6));
+        expect(p.dy * 100, closeTo(whole[i].dy, 1e-6));
+      }
+      final middle = snapped.where((p) => (p.dy - 0.5).abs() < 0.1);
+      final left = middle.map((p) => p.dx).reduce(math.min);
+      expect(left * 200, closeTo(100, 2), reason: 'on the change of colour');
+    });
+
+    test('(p) nothing ends up beside the picture', () async {
+      final pixels = await renderer.readPixels(await halvesImage(200, 100));
+      final snapped = await renderer.snap(pixels, const [
+        ui.Offset(0, 0),
+        ui.Offset(0.485, 0),
+        ui.Offset(0.485, 1),
+        ui.Offset(0, 1),
+      ], band: 16);
+      for (final p in snapped) {
+        expect(p.dx, inInclusiveRange(0, 1));
+        expect(p.dy, inInclusiveRange(0, 1));
+      }
+    });
+  });
+
   group('cut', () {
     // The left half is the object; the picture is twice the mask's size.
     ConfidenceMask leftHalf() => ConfidenceMask(
@@ -107,6 +149,28 @@ void main() {
       final png = await decode(await renderer.encodePng(picture, o));
       expect((png.width, png.height), (200, 400));
       expect(await pixel(png, 180, 200), [0, 255, 0, 255]);
+    });
+
+    test('(n) a region added is in the PNG', () async {
+      final picture = await halvesImage(400, 400);
+      final o = (await renderer.cut(
+        leftHalf(),
+        cut: 0.4,
+        halfWidth: 0.1,
+        seeds: const [SelectionPoint.include(0.1, 0.5)],
+        regions: [
+          LassoRegion.of(PointMode.include, const [
+            ui.Offset(0.5, 0),
+            ui.Offset(1, 0),
+            ui.Offset(1, 0.5),
+            ui.Offset(0.5, 0.5),
+          ]),
+        ],
+      ))!;
+      final png = await decode(await renderer.encodePng(picture, o));
+      expect((png.width, png.height), (400, 400));
+      expect(await pixel(png, 350, 50), [0, 255, 0, 255]);
+      expect((await pixel(png, 350, 350))[3], 0);
     });
 
     test('(m) tells how much of the probed spot is kept', () async {

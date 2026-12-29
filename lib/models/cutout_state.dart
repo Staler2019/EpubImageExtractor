@@ -32,6 +32,9 @@ class CutoutNotice {
           ? 'Could not exclude this spot. Try a smaller Area.'
           : 'Could not exclude this spot.',
       isError = false;
+  const CutoutNotice.emptyLoop()
+    : message = 'Draw a loop around the area.',
+      isError = false;
   const CutoutNotice.tooManyPoints()
     : message = 'Too many points. Undo one to add another.',
       isError = false;
@@ -80,7 +83,7 @@ class CutoutState {
   final CutoutStatus status;
 
   /// The point being worked on: the long-pressed one while analysing, a tapped
-  /// one while it is added.
+  /// one or a place in the region while that is added.
   final SelectionPoint? pressed;
 
   /// The steps so far, the one on screen last.

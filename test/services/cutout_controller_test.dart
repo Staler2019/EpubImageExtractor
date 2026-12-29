@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:epud_image_extractor/models/confidence_mask.dart';
 import 'package:epud_image_extractor/models/cutout_selection.dart';
 import 'package:epud_image_extractor/models/cutout_state.dart';
+import 'package:epud_image_extractor/models/lasso_region.dart';
 import 'package:epud_image_extractor/services/cutout_controller.dart';
 import 'package:epud_image_extractor/services/cutout_renderer.dart';
 
@@ -26,6 +27,7 @@ class SlowRenderer extends CutoutRenderer {
     required double cut,
     required double halfWidth,
     required Iterable<SelectionPoint> seeds,
+    Iterable<LassoRegion> regions = const [],
     bool inverted = false,
     SelectionPoint? probe,
   }) async {
@@ -35,6 +37,7 @@ class SlowRenderer extends CutoutRenderer {
       cut: cut,
       halfWidth: halfWidth,
       seeds: seeds,
+      regions: regions,
       inverted: inverted,
       probe: probe,
     );
@@ -61,6 +64,7 @@ class GatedRenderer extends CutoutRenderer {
     required double cut,
     required double halfWidth,
     required Iterable<SelectionPoint> seeds,
+    Iterable<LassoRegion> regions = const [],
     bool inverted = false,
     SelectionPoint? probe,
   }) async {
@@ -76,9 +80,33 @@ class GatedRenderer extends CutoutRenderer {
       cut: cut,
       halfWidth: halfWidth,
       seeds: seeds,
+      regions: regions,
       inverted: inverted,
       probe: probe,
     );
+  }
+}
+
+/// Keeps loops as drawn, and tells how far they might have moved.
+class DrawnRenderer extends GatedRenderer {
+  final bands = <double>[];
+  Object? snapError;
+
+  /// Where a loop ends up, if not where it was drawn.
+  List<ui.Offset>? edge;
+  Completer<void>? snapping;
+
+  @override
+  Future<List<ui.Offset>> snap(
+    CutoutPixels pixels,
+    List<ui.Offset> loop, {
+    required double band,
+  }) async {
+    bands.add(band);
+    await snapping?.future;
+    final e = snapError;
+    if (e != null) throw e;
+    return edge ?? loop;
   }
 }
 
@@ -824,6 +852,238 @@ void main() {
       await Future.wait([inverted, tapped]);
       expect(engine.asked.last.last, const SelectionPoint.exclude(0.25, 0.5));
       expect(c.state.steps, hasLength(4));
+    });
+  });
+
+  group('lasso', () {
+    late DrawnRenderer renderer;
+    const include = PointMode.include;
+    const exclude = PointMode.exclude;
+
+    /// How large the 20 x 10 picture is on screen.
+    const shown = ui.Size(400, 200);
+
+    List<ui.Offset> box(double l, double t, double r, double b) => [
+      ui.Offset(l, t),
+      ui.Offset(r, t),
+      ui.Offset(r, b),
+      ui.Offset(l, b),
+      ui.Offset(l, t),
+    ];
+
+    Future<int> alphaAt(double x, double y) async {
+      final image = c.object!.alpha;
+      final data = (await image.toByteData())!;
+      final at = (y * 10).floor() * 20 + (x * 20).floor();
+      return data.getUint8(at * 4 + 3);
+    }
+
+    /// Lifts the left half.
+    setUp(() async {
+      renderer = DrawnRenderer();
+      c = CutoutController(engine: engine, renderer: renderer);
+      await c.checkSupport();
+      await lift();
+      await c.endArea(40);
+    });
+
+    final corner = box(0, 0, 0.25, 0.5);
+    final beside = box(0.6, 0, 1, 0.5);
+
+    test(
+      '(a) Exclude takes a part away, as a step without the engine',
+      () async {
+        final asked = engine.asked.length;
+        expect(await alphaAt(0.1, 0.2), 255);
+        await c.lasso(exclude, corner, shown: shown);
+        expect(await alphaAt(0.1, 0.2), 0);
+        expect(await alphaAt(0.4, 0.2), 255);
+        expect(c.state.steps, hasLength(3));
+        expect(c.state.current!.selection.markers.single.mode, exclude);
+        expect(engine.asked, hasLength(asked));
+        expect(c.state.busy, isFalse);
+        expect(c.state.notice, isNull);
+        await c.undo();
+        expect(await alphaAt(0.1, 0.2), 255);
+        await c.redo();
+        expect(await alphaAt(0.1, 0.2), 0);
+      },
+    );
+
+    test('(b) Include adds a part', () async {
+      await c.lasso(include, beside, shown: shown);
+      expect(await alphaAt(0.8, 0.2), 255);
+      expect(await alphaAt(0.8, 0.8), 0);
+      expect(c.object!.bounds.right, 1);
+    });
+
+    test('(o) the part goes up to the edge found, not the line', () async {
+      renderer.edge = box(0, 0, 0.4, 0.5);
+      await c.lasso(exclude, corner, shown: shown);
+      expect(await alphaAt(0.35, 0.2), 0);
+      expect(await alphaAt(0.45, 0.2), 255);
+    });
+
+    test('(c) points elsewhere and the Area leave it as it is', () async {
+      await c.lasso(exclude, corner, shown: shown);
+      await c.tap(low);
+      expect(c.state.steps, hasLength(4));
+      expect(await alphaAt(0.1, 0.2), 0);
+      await c.dragArea(70);
+      await c.endArea(90);
+      expect(await alphaAt(0.1, 0.2), 0);
+      expect(await alphaAt(0.1, 0.9), 255);
+    });
+
+    test('(d) an opposite point in it brings it back', () async {
+      await c.lasso(exclude, corner, shown: shown);
+      await c.tap(const SelectionPoint.include(0.1, 0.2));
+      expect(c.state.notice, isNull);
+      expect(c.state.current!.selection.regions, isEmpty);
+      expect(await alphaAt(0.1, 0.2), 255);
+    });
+
+    test('(e) an include point in an added one is in already', () async {
+      await c.lasso(include, beside, shown: shown);
+      // The engine goes on with the left half only.
+      final mask = engine.half(const [left]);
+      engine.answer = (_) => mask;
+      await c.tap(const SelectionPoint.include(0.8, 0.2));
+      expect(c.state.notice, isNull);
+      expect(c.state.steps, hasLength(4));
+      await c.tap(const SelectionPoint.include(0.8, 0.9));
+      expect(c.state.notice, isNotNull);
+    });
+
+    test('(f) inverted, Exclude still takes away and Include adds', () async {
+      await c.invert();
+      expect(await alphaAt(0.8, 0.2), 255);
+      await c.lasso(exclude, beside, shown: shown);
+      expect(await alphaAt(0.8, 0.2), 0);
+      await c.lasso(include, corner, shown: shown);
+      expect(await alphaAt(0.1, 0.2), 255);
+      expect(c.state.current!.selection.markers.map((m) => m.mode), [
+        exclude,
+        include,
+      ]);
+    });
+
+    test(
+      '(g) a line that goes round nothing is told, and is no step',
+      () async {
+        await c.undo();
+        final before = c.state.steps;
+        final object = c.object;
+        for (final line in [
+          // A swipe, one to and fro, and one point.
+          [const ui.Offset(0.1, 0.5), const ui.Offset(0.8, 0.6)],
+          box(0.1, 0.5, 0.9, 0.5),
+          [const ui.Offset(0.1, 0.5)],
+        ]) {
+          await c.lasso(exclude, line, shown: shown);
+          expect(c.state.notice!.message, 'Draw a loop around the area.');
+          expect(c.state.notice!.isError, isFalse);
+          expect(c.state.steps, before);
+          expect(c.state.canRedo, isTrue);
+          expect(c.object, same(object));
+        }
+        expect(renderer.bands, isEmpty);
+      },
+    );
+
+    test('(h) one drawn meanwhile is told without ending the work', () async {
+      final slow = Completer<ConfidenceMask?>();
+      engine.answer = (_) => slow.future;
+      final tap = c.tap(low);
+      await c.lasso(exclude, [ui.Offset.zero], shown: shown);
+      expect(c.state.notice, isNotNull);
+      expect((c.state.busy, c.state.pressed), (true, low));
+      slow.complete(engine.half(const [low]));
+      await tap;
+      expect(c.state.steps, hasLength(3));
+    });
+
+    test('(i) it may move 5 px on screen: 3 to 16 of the picture', () async {
+      for (final width in [10.0, 20.0, 100.0]) {
+        await c.lasso(exclude, corner, shown: ui.Size(width, 200));
+        await c.undo();
+      }
+      expect(renderer.bands, [10, 5, 3]);
+      await c.lasso(exclude, corner, shown: const ui.Size(5, 200));
+      expect(renderer.bands.last, 16);
+    });
+
+    test('(j) nothing left: the outline stays, with a notice', () async {
+      final before = c.object;
+      await c.lasso(exclude, box(0, 0, 1, 1), shown: shown);
+      expect(c.object, same(before));
+      expect(c.state.notice!.message, 'No object found here');
+      expect(c.state.steps, hasLength(2));
+      expect(c.state.busy, isFalse);
+    });
+
+    test('(k) one that fails says so; the next goes on', () async {
+      renderer.snapError = StateError('broken');
+      renderer.snapping = Completer();
+      final notices = <String>[];
+      c.addListener(() {
+        final n = c.state.notice;
+        if (n != null) notices.add(n.message);
+      });
+      final first = c.lasso(exclude, corner, shown: shown);
+      final second = c.tap(low);
+      renderer.snapping!.complete();
+      await Future.wait([first, second]);
+      expect(notices.single, contains('Failed to cut out object: '));
+      expect(c.state.steps, hasLength(3));
+      expect(c.state.current!.selection.regions, isEmpty);
+    });
+
+    test('(l) loops and taps are done in the order they came', () async {
+      renderer.snapping = Completer();
+      final first = c.lasso(exclude, corner, shown: shown);
+      expect(c.state.busy, isTrue);
+      expect(c.state.pressed!.mode, exclude);
+      expect(c.state.pressed!.x, closeTo(0.125, 1e-9));
+      final second = c.tap(low);
+      final third = c.lasso(include, beside, shown: shown);
+      renderer.snapping!.complete();
+      await Future.wait([first, second, third]);
+      final steps = c.state.steps.skip(2).map((s) => s.selection).toList();
+      expect(steps, hasLength(3));
+      expect(steps[0].regions.map((r) => r.mode), [exclude]);
+      expect(steps[1].points.last, low);
+      expect(steps[1].regions, hasLength(1));
+      expect(steps[2].regions.map((r) => r.mode), [exclude, include]);
+      expect(c.state.pressed, isNull);
+    });
+
+    test('(m) one drawn while the slider is held waits for it', () async {
+      await c.dragArea(60);
+      await c.lasso(exclude, corner, shown: shown);
+      expect(c.state.steps, hasLength(2));
+      await c.endArea(60);
+      expect(c.state.steps, hasLength(4));
+      expect(c.area, closeTo(60, 1e-9));
+      expect(await alphaAt(0.1, 0.2), 0);
+    });
+
+    test('(n) close forgets it, and those that wait', () async {
+      renderer.snapping = Completer();
+      final first = c.lasso(exclude, corner, shown: shown);
+      final second = c.lasso(exclude, beside, shown: shown);
+      c.close();
+      renderer.snapping!.complete();
+      await Future.wait([first, second]);
+      expect(renderer.bands, hasLength(1));
+      expect(c.state.status, CutoutStatus.idle);
+      expect(c.state.notice, isNull);
+      expect(c.object, isNull);
+      await c.lasso(exclude, corner, shown: shown);
+      expect(renderer.bands, hasLength(1));
+      expect(c.state.status, CutoutStatus.idle);
+      await lift();
+      expect(c.state.steps, hasLength(1));
     });
   });
 
