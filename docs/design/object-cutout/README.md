@@ -18,6 +18,10 @@ the sample picture are drawn placeholders, not book content.
 | `HomeAbout.dc.html` | Android, `About cutout` at the end of the home screen's theme menu (slice S2) |
 | `AboutNoConsent.dc.html` | Android, About cutout before consent was given (slice S2) |
 | `TabletCutout.dc.html` | tablet and desktop split view: one-row panel |
+| `Lasso.dc.html` | phone, a loop being drawn with Exclude selected (slice S2b) |
+| `LassoDone.dc.html` | phone, the loop released: snapped to the edges and removed (slice S2b) |
+| `Inverted.dc.html` | phone, after Invert: the background kept, the object dimmed (slice S2b) |
+| `TabletLasso.dc.html` | tablet and desktop, one row with Redo and Invert (slice S2b) |
 
 User rulings (2026-12-28):
 
@@ -35,5 +39,24 @@ User rulings (2026-12-28):
   sends none of them. The text now lists what was measured and what Google's
   terms name, their purpose, and the IP address.
 
+User rulings (2026-12-29), slice S2b. Where the S2b boards differ from the older
+ones in the panel, the S2b boards hold:
+
+- Include and Exclude take the lasso themselves, with no switch (使用者裁定：
+  「本來include, exclude就是要加上套索，你怎麼又設計一個？」). A tap still adds a
+  point; one finger draws, two move and zoom (使用者裁定：「兩指移動和縮放」).
+- A rough loop snaps to the edges (使用者裁定：「圈大概，自動貼齊邊緣」).
+- Invert swaps what is kept and what goes (使用者裁定：「直接對調勒」). Include
+  still means keep, Exclude still means remove.
+- Approved with the boards (使用者裁定：「ok」): Undo and Redo in the first row,
+  Invert after Area, About beside Close; one row from 648 px on instead of 600;
+  the loop line, 3 px in the primary colour, gone on release and leaving one +/−
+  marker inside the loop; the markers flipped by Invert; no outline along the
+  picture's border.
+- Area always means how much is kept, so Invert shows 101 minus its value:
+  proposed in chat as 「調大＝留下更多」 and accepted with the plan (使用者裁定：
+  「ok 先這樣實作，等等我測測看覺得不合理再跟你說」).
+
 Slices: S1 draws Include, Exclude, Area, Undo, Close and Save. The info button
-comes with S2; Edit, Share and Copy come with S3.
+comes with S2; the lasso, Redo and Invert with S2b; Edit, Share and Copy come
+with S3.
