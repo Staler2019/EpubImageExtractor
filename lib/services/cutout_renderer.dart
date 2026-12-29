@@ -75,8 +75,8 @@ class CutoutRenderer {
     }
   }
 
-  /// [loop], in fractions of the picture, moved onto the edges at most [band]
-  /// of the [pixels] away.
+  /// [loop], in fractions of the picture, moved onto the edges near it, as
+  /// [snapLassoToEdges] does with a [band] in [pixels].
   Future<List<ui.Offset>> snap(
     CutoutPixels pixels,
     List<ui.Offset> loop, {
@@ -86,7 +86,7 @@ class CutoutRenderer {
     final h = pixels.height;
     final line = [for (final p in loop) ui.Offset(p.dx * w, p.dy * h)];
     // Only what lies near the loop goes to the isolate.
-    final margin = band + lassoSnapMargin;
+    final margin = lassoSnapMargin(band);
     final xs = line.map((p) => p.dx);
     final ys = line.map((p) => p.dy);
     final left = math.max(0, (xs.reduce(math.min) - margin).floor());
