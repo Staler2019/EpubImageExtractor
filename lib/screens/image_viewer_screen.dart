@@ -20,6 +20,7 @@ import '../services/segmentation_engine.dart';
 import '../utils/cutout_hit.dart';
 import '../utils/file_saver.dart';
 import '../utils/hero_rect.dart';
+import '../utils/lasso_fill.dart';
 import '../utils/viewer_gesture_logic.dart';
 import '../widgets/cutout_consent_dialogs.dart';
 import '../widgets/cutout_layer.dart';
@@ -174,7 +175,14 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   /// Whether a finger draws it, not a mouse or a pen.
   bool _byFinger = false;
 
-  /// The line on screen: [_strokeWay] once the touch is no longer a tap.
+  /// Whether it began where the system takes a Back swipe: such a touch may
+  /// end at any moment, so it draws nothing.
+  bool _fromEdge = false;
+
+  /// Whether the touch has gone too far to be a tap.
+  bool _drawing = false;
+
+  /// The line on screen: [_strokeWay] while [_drawing], but not [_fromEdge].
   final _stroke = ValueNotifier<List<Offset>>(const []);
   bool _savingCutout = false;
   final _barsKey = GlobalKey();
@@ -304,6 +312,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         _spoilTap();
       }
       _byFinger = e.kind == PointerDeviceKind.touch;
+      _fromEdge = _takesBackSwipe(e.position.dx);
       _strokeWay = _mayDraw(e) ? [?_onCutPicture(e.position, _tapSlack)] : null;
     } else {
       _spoilTap();
@@ -349,16 +358,14 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
 
   // ---- lasso --------------------------------------------------------------
 
-  /// Whether a touch at [e] may draw: an object is lifted, and it is neither
-  /// another mouse button nor where the system takes a Back swipe.
-  bool _mayDraw(PointerDownEvent e) {
-    if (_cutout.state.current == null || e.buttons != kPrimaryButton) {
-      return false;
-    }
+  /// Whether a touch at [e] may draw: an object is lifted, and it is not
+  /// another mouse button.
+  bool _mayDraw(PointerDownEvent e) =>
+      _cutout.state.current != null && e.buttons == kPrimaryButton;
+
+  bool _takesBackSwipe(double x) {
     final inset = MediaQuery.systemGestureInsetsOf(context);
-    final x = e.position.dx;
-    return x >= inset.left &&
-        x <= MediaQuery.sizeOf(context).width - inset.right;
+    return x < inset.left || x > MediaQuery.sizeOf(context).width - inset.right;
   }
 
   /// Takes the line on to [at], if the touch draws.
@@ -368,24 +375,30 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     final p = _onCutPicture(at, double.infinity);
     if (p == null) return;
     way.add(p);
-    if (begins || _stroke.value.isNotEmpty) _stroke.value = [...way];
+    if (begins) _drawing = true;
+    if (_drawing && !_fromEdge) _stroke.value = [...way];
   }
 
   void _endStroke() {
-    final loop = _stroke.value;
+    final loop = _drawing ? _strokeWay : null;
     final shown = _cutPictureRect()?.size;
-    final drawn = _strokeWay != null && loop.isNotEmpty;
     _dropStroke();
-    if (drawn && shown != null) {
+    if (loop == null || shown == null) return;
+    if (!_fromEdge) {
       unawaited(
         _cutout.lasso(_tapMode, loop, shown: shown, byFinger: _byFinger),
       );
+    } else if (isLoop([
+      for (final p in loop) p.scale(shown.width, shown.height),
+    ])) {
+      _say(const CutoutNotice.loopAtEdge().message, isError: false);
     }
   }
 
   /// Forgets the line; the touch draws no more.
   void _dropStroke() {
     _strokeWay = null;
+    _drawing = false;
     _stroke.value = const [];
   }
 

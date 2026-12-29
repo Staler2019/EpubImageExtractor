@@ -727,6 +727,7 @@ void main() {
           );
           expect(shown(tester).markers, hasLength(2));
           expect(await alphaAt(tester, 0.2, 0.2), 0);
+          expect(find.byType(SnackBar), findsNothing);
 
           await tester.tap(inPanel(find.byTooltip('Undo')));
           await until(tester, () => shown(tester).markers.length == 1);
@@ -900,6 +901,71 @@ void main() {
           await tester.pump();
         },
       );
+
+      group('from where Back is swiped', () {
+        final hint = find.text('Start the loop farther from the edge.');
+
+        Future<List<Offset>> open(WidgetTester tester) async {
+          await openViewer(tester);
+          tester.view.systemGestureInsets = const FakeViewPadding(left: 30);
+          await tester.pump();
+          await lift(tester);
+          return corners(tester, 0.02, 0.1, 0.4, 0.4);
+        }
+
+        testWidgets('(bl) a loop is told to start farther in', (tester) async {
+          final way = await open(tester);
+          final finger = await tester.startGesture(way.first);
+          await follow(finger, way.skip(1).toList());
+          expect(line(tester), isEmpty);
+          expect(hint, findsNothing, reason: 'not done yet');
+          await finger.up();
+          await tester.pump();
+          expect(hint, findsOneWidget);
+          await settle(tester);
+          expect(undoButton(tester).onPressed, isNull);
+
+          // One begun farther in is a step as ever.
+          await draw(tester, corners(tester, 0.2, 0.1, 0.4, 0.4));
+          await until(tester, () => undoButton(tester).onPressed != null);
+        });
+
+        for (final MapEntry(key: name, value: spoil) in spoilers.entries) {
+          testWidgets('(bm) not after $name', (tester) async {
+            final way = await open(tester);
+            final finger = await tester.startGesture(way.first);
+            await follow(finger, way.skip(1).toList());
+            await spoil(tester, finger);
+            await tester.pump();
+            if (name != 'the system taking the touch') {
+              await follow(finger, way);
+              await finger.up();
+            }
+            await settle(tester);
+            expect(find.byType(SnackBar), findsNothing);
+            expect(undoButton(tester).onPressed, isNull);
+          });
+        }
+
+        testWidgets('(bn) a tap that rolls a little only adds its point', (
+          tester,
+        ) async {
+          final from = (await open(tester)).first;
+          await draw(tester, [
+            from,
+            from + const Offset(8, 0),
+            from + const Offset(8, 8),
+            from + const Offset(0, 8),
+            from + const Offset(0, 1),
+          ]);
+          await until(
+            tester,
+            () => engine.asked.length == 2 && isLifted(tester),
+          );
+          expect(shown(tester).markers, hasLength(1));
+          expect(find.byType(SnackBar), findsNothing);
+        });
+      });
 
       testWidgets('(az) a mouse draws with its main button only', (
         tester,

@@ -35,6 +35,9 @@ class CutoutNotice {
   const CutoutNotice.emptyLoop()
     : message = 'Draw a loop around the area.',
       isError = false;
+  const CutoutNotice.loopAtEdge()
+    : message = 'Start the loop farther from the edge.',
+      isError = false;
   const CutoutNotice.tooManyPoints()
     : message = 'Too many points. Undo one to add another.',
       isError = false;
