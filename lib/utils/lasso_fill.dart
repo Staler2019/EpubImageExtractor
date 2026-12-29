@@ -2,8 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Offset;
 
-/// How much of each pixel a loop covers (0 to 255), row by row, in the box
-/// around the loop.
+/// How much of each pixel some loops cover (0 to 255), row by row, in the box
+/// around them.
 class LassoFill {
   const LassoFill({
     required this.left,
@@ -23,12 +23,13 @@ class LassoFill {
 /// Lines looked at per pixel row.
 const _linesPerRow = 4;
 
-/// Fills [loop], in pixels, on a [width] x [height] picture. Parts drawn over
-/// each other stay filled. Null when nothing of it is on the picture.
-LassoFill? rasterizeLasso(List<Offset> loop, int width, int height) {
+/// Fills [loops], in pixels, on a [width] x [height] picture. Parts drawn over
+/// each other stay filled; a loop inside another one that goes the other way
+/// round is a hole. Null when nothing of them is on the picture.
+LassoFill? rasterizeLasso(List<List<Offset>> loops, int width, int height) {
   var minX = double.infinity, minY = double.infinity;
   var maxX = -double.infinity, maxY = -double.infinity;
-  for (final p in loop) {
+  for (final p in loops.expand((l) => l)) {
     minX = math.min(minX, p.dx);
     maxX = math.max(maxX, p.dx);
     minY = math.min(minY, p.dy);
@@ -42,7 +43,11 @@ LassoFill? rasterizeLasso(List<Offset> loop, int width, int height) {
   if (w <= 0 || h <= 0) return null;
 
   final sums = Float32List(w * h);
-  _scan(loop, top.toDouble(), 1 / _linesPerRow, h * _linesPerRow, (line, a, b) {
+  _scan(loops, top.toDouble(), 1 / _linesPerRow, h * _linesPerRow, (
+    line,
+    a,
+    b,
+  ) {
     final from = math.max(0.0, a - left);
     final to = math.min(w.toDouble(), b - left);
     if (to <= from) return;
@@ -72,31 +77,31 @@ LassoFill? rasterizeLasso(List<Offset> loop, int width, int height) {
   );
 }
 
-/// Whether [point] is inside [loop].
-bool lassoContains(List<Offset> loop, Offset point) {
+/// Whether [point] is inside [loops], filled as [rasterizeLasso] does.
+bool lassoContains(List<List<Offset>> loops, Offset point) {
   var inside = false;
-  _scan(loop, point.dy - 0.5, 1, 1, (_, from, to) {
+  _scan(loops, point.dy - 0.5, 1, 1, (_, from, to) {
     if (from <= point.dx && point.dx <= to) inside = true;
   });
   return inside;
 }
 
-/// A place inside [loop], also when it is bent: the middle of a stretch about
-/// as wide as its widest one, as near to half its height as there is.
-Offset lassoAnchor(List<Offset> loop) {
+/// A place inside [loops], also when they are bent: the middle of a stretch
+/// about as wide as the widest one, as near to half their height as there is.
+Offset lassoAnchor(List<List<Offset>> loops) {
   const lines = 64;
-  final ys = loop.map((p) => p.dy);
+  final ys = loops.expand((l) => l).map((p) => p.dy);
   final top = ys.reduce(math.min);
   final height = ys.reduce(math.max) - top;
   final step = height / lines;
   final stretches = <({double width, Offset middle})>[];
   if (step > 0) {
-    _scan(loop, top, step, lines, (line, from, to) {
+    _scan(loops, top, step, lines, (line, from, to) {
       final middle = Offset((from + to) / 2, top + (line + 0.5) * step);
       stretches.add((width: to - from, middle: middle));
     });
   }
-  if (stretches.isEmpty) return loop.first;
+  if (stretches.isEmpty) return loops.first.first;
   final widest = stretches.map((s) => s.width).reduce(math.max);
   double away(Offset p) => (p.dy - top - height / 2).abs();
   return stretches
@@ -123,15 +128,15 @@ bool isLoop(List<Offset> drawn) {
   final lines = (height * _linesPerRow).ceil();
   final step = height / lines;
   var area = 0.0;
-  _scan(drawn, top, step, lines, (_, from, to) => area += (to - from) * step);
+  _scan([drawn], top, step, lines, (_, from, to) => area += (to - from) * step);
   final meanWidth = 2 * area / (length + gap);
   return meanWidth >= 1;
 }
 
-/// Calls [span] for each stretch inside [loop] on each of [lines] horizontal
+/// Calls [span] for each stretch inside [loops] on each of [lines] horizontal
 /// lines, [step] apart from half a step below [top].
 void _scan(
-  List<Offset> loop,
+  List<List<Offset>> loops,
   double top,
   double step,
   int lines,
@@ -140,20 +145,22 @@ void _scan(
   final crossings = List<List<({double x, int turn})>?>.filled(lines, null);
   int firstLine(double y) =>
       ((y - top) / step - 0.5).ceil().clamp(0, lines).toInt();
-  for (var i = 0; i < loop.length; i++) {
-    final a = loop[i];
-    final b = loop[(i + 1) % loop.length];
-    if (a.dy == b.dy) continue;
-    final down = a.dy < b.dy;
-    final (upper, lower) = down ? (a, b) : (b, a);
-    final slope = (lower.dx - upper.dx) / (lower.dy - upper.dy);
-    final end = firstLine(lower.dy);
-    for (var line = firstLine(upper.dy); line < end; line++) {
-      final y = top + (line + 0.5) * step;
-      (crossings[line] ??= []).add((
-        x: upper.dx + (y - upper.dy) * slope,
-        turn: down ? 1 : -1,
-      ));
+  for (final loop in loops) {
+    for (var i = 0; i < loop.length; i++) {
+      final a = loop[i];
+      final b = loop[(i + 1) % loop.length];
+      if (a.dy == b.dy) continue;
+      final down = a.dy < b.dy;
+      final (upper, lower) = down ? (a, b) : (b, a);
+      final slope = (lower.dx - upper.dx) / (lower.dy - upper.dy);
+      final end = firstLine(lower.dy);
+      for (var line = firstLine(upper.dy); line < end; line++) {
+        final y = top + (line + 0.5) * step;
+        (crossings[line] ??= []).add((
+          x: upper.dx + (y - upper.dy) * slope,
+          turn: down ? 1 : -1,
+        ));
+      }
     }
   }
   for (var line = 0; line < lines; line++) {

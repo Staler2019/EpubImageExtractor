@@ -23,8 +23,33 @@ void main() {
     final points = [...square];
     final region = LassoRegion.of(PointMode.exclude, points);
     points.clear();
-    expect(region.outline, square);
-    expect(() => region.outline.clear(), throwsUnsupportedError);
+    expect(region.lines, [square]);
+    expect(() => region.lines.clear(), throwsUnsupportedError);
+    expect(() => region.lines.first.clear(), throwsUnsupportedError);
+  });
+
+  test('(e) one of several lines: a hole is not covered', () {
+    final hole = [
+      const Offset(0.3, 0.3),
+      const Offset(0.3, 0.9),
+      const Offset(0.5, 0.9),
+      const Offset(0.5, 0.3),
+    ];
+    final region = LassoRegion.outlined(PointMode.include, [square, hole]);
+    expect(region.lines, [square, hole]);
+    expect(region.covers(const SelectionPoint.include(0.4, 0.5)), isFalse);
+    expect(region.covers(const SelectionPoint.include(0.25, 0.5)), isTrue);
+    expect(region.covers(region.marker), isTrue);
+    hole.clear();
+    expect(region.lines.last, hasLength(4));
+    expect(() => region.lines.last.clear(), throwsUnsupportedError);
+  });
+
+  test('(f) no line, or one of two points, is no region', () {
+    LassoRegion made(List<List<Offset>> lines) =>
+        LassoRegion.outlined(PointMode.include, lines);
+    expect(() => made(const []), throwsArgumentError);
+    expect(() => made([square, square.take(2).toList()]), throwsArgumentError);
   });
 
   test('(c) covers what is inside, the picture\'s last row too', () {

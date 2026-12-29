@@ -38,7 +38,7 @@ List<Offset> circle(double radius, {double off = 0}) => [
 
 double iou(List<Offset> a, List<Offset> b) {
   Set<int> pixels(List<Offset> loop) {
-    final f = rasterizeLasso(loop, _side, _side)!;
+    final f = rasterizeLasso([loop], _side, _side)!;
     return {
       for (var i = 0; i < f.coverage.length; i++)
         if (f.coverage[i] >= 128)

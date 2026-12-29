@@ -30,8 +30,13 @@ List<Offset> swipe(double bend) => [
 void main() {
   group('rasterizeLasso', () {
     /// The coverage as a [w] x [h] picture's rows.
-    List<List<int>> rows(List<Offset> loop, int w, int h) {
-      final fill = rasterizeLasso(loop, w, h);
+    List<List<int>> rows(
+      List<Offset> loop,
+      int w,
+      int h, [
+      List<Offset>? hole,
+    ]) {
+      final fill = rasterizeLasso([loop, ?hole], w, h);
       return [
         for (var y = 0; y < h; y++)
           [
@@ -58,7 +63,7 @@ void main() {
     });
 
     test('(b) it covers no more than the loop\'s own box', () {
-      final fill = rasterizeLasso(box(10, 20, 14, 23), 100, 100)!;
+      final fill = rasterizeLasso([box(10, 20, 14, 23)], 100, 100)!;
       expect((fill.left, fill.top, fill.width, fill.height), (10, 20, 4, 3));
     });
 
@@ -71,8 +76,8 @@ void main() {
         [0, 0],
         [0, 255],
       ]);
-      expect(rasterizeLasso(box(5, 5, 9, 9), 2, 2), isNull);
-      expect(rasterizeLasso(box(-9, 0, -5, 2), 2, 2), isNull);
+      expect(rasterizeLasso([box(5, 5, 9, 9)], 2, 2), isNull);
+      expect(rasterizeLasso([box(-9, 0, -5, 2)], 2, 2), isNull);
     });
 
     test('(d) a loop drawn twice round is still full', () {
@@ -87,6 +92,15 @@ void main() {
       expect((r[4][0], r[4][7]), (255, 255));
       expect(r[0][4], 0);
     });
+
+    test('(m) a line the other way round is a hole, and may be apart', () {
+      final hole = box(2, 2, 4, 4).reversed.toList();
+      final r = rows(box(1, 1, 6, 6), 7, 7, hole);
+      expect(r[3], [0, 255, 0, 0, 255, 255, 0]);
+      expect(r[5], [0, 255, 255, 255, 255, 255, 0]);
+      final parts = rows(box(0, 0, 1, 1), 7, 2, box(5, 0, 7, 1));
+      expect(parts[0], [255, 0, 0, 0, 0, 255, 255]);
+    });
   });
 
   test('(f) contains: inside, outside, and in the notch of a U', () {
@@ -100,24 +114,31 @@ void main() {
       Offset(10, 10),
       Offset(0, 10),
     ];
-    expect(lassoContains(u, const Offset(1, 5)), isTrue);
-    expect(lassoContains(u, const Offset(9, 5)), isTrue);
-    expect(lassoContains(u, const Offset(5, 8)), isTrue);
-    expect(lassoContains(u, const Offset(5, 5)), isFalse);
-    expect(lassoContains(u, const Offset(11, 5)), isFalse);
-    expect(lassoContains(u, const Offset(5, 11)), isFalse);
+    expect(lassoContains([u], const Offset(1, 5)), isTrue);
+    expect(lassoContains([u], const Offset(9, 5)), isTrue);
+    expect(lassoContains([u], const Offset(5, 8)), isTrue);
+    expect(lassoContains([u], const Offset(5, 5)), isFalse);
+    expect(lassoContains([u], const Offset(11, 5)), isFalse);
+    expect(lassoContains([u], const Offset(5, 11)), isFalse);
 
-    final anchor = lassoAnchor(u);
-    expect(lassoContains(u, anchor), isTrue, reason: 'not its middle');
+    final anchor = lassoAnchor([u]);
+    expect(lassoContains([u], anchor), isTrue, reason: 'not its middle');
     expect(anchor.dx, closeTo(5, 1e-9));
     expect(anchor.dy, greaterThan(7));
 
     final upsideDown = [for (final p in u) Offset(p.dx, 10 - p.dy)];
-    expect(lassoAnchor(upsideDown).dy, lessThan(3));
+    expect(lassoAnchor([upsideDown]).dy, lessThan(3));
+  });
+
+  test('(n) a hole is not inside, and is no place for the anchor', () {
+    final ring = [box(0, 0, 10, 10), box(2, 2, 8, 8).reversed.toList()];
+    expect(lassoContains(ring, const Offset(5, 5)), isFalse);
+    expect(lassoContains(ring, const Offset(1, 5)), isTrue);
+    expect(lassoContains(ring, lassoAnchor(ring)), isTrue);
   });
 
   test('(l) the anchor of an even shape is its middle, not its border', () {
-    final anchor = lassoAnchor(box(10, 20, 50, 80));
+    final anchor = lassoAnchor([box(10, 20, 50, 80)]);
     expect(anchor.dx, closeTo(30, 1e-9));
     expect(anchor.dy, closeTo(50, 1));
     // Nearly as wide everywhere.
@@ -127,7 +148,7 @@ void main() {
       Offset(50, 80),
       Offset(10, 80),
     ];
-    expect(lassoAnchor(slanted).dy, closeTo(50, 1));
+    expect(lassoAnchor([slanted]).dy, closeTo(50, 1));
   });
 
   group('isLoop', () {

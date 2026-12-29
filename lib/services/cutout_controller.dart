@@ -200,7 +200,7 @@ class CutoutController extends ChangeNotifier {
         final band = _drawnOff * pixels.width / shownWidth;
         final outline = await _renderer.snap(
           pixels,
-          drawn.outline,
+          drawn.lines.single,
           band: band.clamp(_minBand, _maxBand),
         );
         final mode = current.selection.baseMode(drawn.mode);

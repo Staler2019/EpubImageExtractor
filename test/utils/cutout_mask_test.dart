@@ -201,6 +201,15 @@ void main() {
       expect(applyLassoRegions(s, regions: [all], inverted: false), isNull);
     });
 
+    test('(x) a region of several parts changes them all', () {
+      final parts = LassoRegion.outlined(PointMode.include, [
+        part(PointMode.include, 2, 0, 3, 1).lines.single,
+        part(PointMode.include, 3, 1, 4, 2).lines.single,
+      ]);
+      final s = applyLassoRegions(left(), regions: [parts], inverted: false)!;
+      expect(shown(s), ['###.', '##.#']);
+    });
+
     group('leftovers', () {
       const side = 1000;
 

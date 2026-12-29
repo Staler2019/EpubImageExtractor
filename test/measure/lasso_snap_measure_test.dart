@@ -74,7 +74,7 @@ void main() {
 double _iou(List<ui.Offset> a, List<ui.Offset> b, int w, int h) {
   Uint8List mask(List<ui.Offset> loop) {
     final out = Uint8List(w * h);
-    final f = rasterizeLasso(loop, w, h);
+    final f = rasterizeLasso([loop], w, h);
     if (f == null) return out;
     for (var i = 0; i < f.coverage.length; i++) {
       if (f.coverage[i] < 128) continue;

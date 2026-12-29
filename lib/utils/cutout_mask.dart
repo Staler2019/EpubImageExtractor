@@ -118,7 +118,10 @@ CutoutShape? applyLassoRegions(
   final alpha = regions.isEmpty ? shape.alpha : Uint8List.fromList(shape.alpha);
   for (final region in regions) {
     final fill = rasterizeLasso(
-      [for (final p in region.outline) Offset(p.dx * w, p.dy * h)],
+      [
+        for (final line in region.lines)
+          [for (final p in line) Offset(p.dx * w, p.dy * h)],
+      ],
       w,
       h,
     );
