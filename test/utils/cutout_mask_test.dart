@@ -201,6 +201,112 @@ void main() {
       expect(applyLassoRegions(s, regions: [all], inverted: false), isNull);
     });
 
+    group('leftovers', () {
+      const side = 1000;
+
+      /// The object is a square from 200 to 800, and a line 2 px wide below.
+      CutoutShape square() {
+        final alpha = Uint8List(side * side);
+        for (var y = 200; y < 802; y++) {
+          for (var x = 200; x < 800; x++) {
+            alpha[y * side + x] = 255;
+          }
+        }
+        for (var x = 200; x < 800; x++) {
+          alpha[900 * side + x] = alpha[901 * side + x] = 255;
+        }
+        return CutoutShape(
+          width: side,
+          height: side,
+          alpha: alpha,
+          left: 200,
+          top: 200,
+          right: 800,
+          bottom: 902,
+        );
+      }
+
+      /// Pixels [l] to [r] and [t] to [b].
+      LassoRegion region(PointMode mode, int l, int t, int r, int b) =>
+          LassoRegion.of(mode, [
+            Offset(l / side, t / side),
+            Offset(r / side, t / side),
+            Offset(r / side, b / side),
+            Offset(l / side, b / side),
+          ]);
+
+      int Function(int x, int y) apply(
+        LassoRegion region, {
+        bool inverted = false,
+      }) {
+        final s = applyLassoRegions(
+          square(),
+          regions: [region],
+          inverted: inverted,
+        )!;
+        return (x, y) => s.alpha[y * side + x];
+      }
+
+      test('(t) a thin edge left along what is taken away goes too', () {
+        // The object ends at 802: 2 px are left below.
+        final at = apply(region(PointMode.exclude, 500, 600, 900, 800));
+        expect([at(502, 800), at(650, 801), at(799, 800)], [0, 0, 0]);
+        expect([at(498, 801), at(400, 801)], [255, 255], reason: 'the body');
+        expect([at(499, 700), at(700, 599)], [255, 255], reason: 'the edge');
+        expect(at(700, 900), 255, reason: 'a thin line elsewhere');
+      });
+
+      test('(u) a wider rest stays', () {
+        final at = apply(region(PointMode.exclude, 500, 600, 900, 796));
+        expect([at(650, 796), at(650, 801), at(799, 801)], [255, 255, 255]);
+      });
+
+      test('(y) a thin line a little way off stays', () {
+        final at = apply(region(PointMode.exclude, 500, 600, 900, 895));
+        expect([at(700, 900), at(700, 901)], [255, 255]);
+      });
+
+      test('(v) a thin gap beside what is added is closed', () {
+        final at = apply(region(PointMode.include, 802, 300, 900, 500));
+        expect([at(800, 302), at(801, 400)], [255, 255]);
+        expect([at(801, 298), at(801, 502)], [0, 0]);
+        expect([at(901, 400), at(850, 299)], [0, 0]);
+        final wide = apply(region(PointMode.include, 806, 300, 900, 500));
+        expect([wide(800, 400), wide(805, 400)], [0, 0]);
+      });
+
+      test('(w) inverted, it is the same the other way round', () {
+        final away = region(PointMode.exclude, 500, 600, 900, 800);
+        final at = apply(away);
+        final turned = apply(away, inverted: true);
+        for (final (x, y) in [(650, 801), (498, 801), (499, 700), (700, 700)]) {
+          expect(turned(x, y), 255 - at(x, y), reason: '$x, $y');
+        }
+      });
+
+      test('(x) a strip left at the picture\'s border goes too', () {
+        final alpha = Uint8List(side * side)..fillRange(0, side * side, 255);
+        final whole = CutoutShape(
+          width: side,
+          height: side,
+          alpha: alpha,
+          left: 0,
+          top: 0,
+          right: side,
+          bottom: side,
+        );
+        final s = applyLassoRegions(
+          whole,
+          regions: [region(PointMode.exclude, 2, 100, 400, 998)],
+          inverted: false,
+        )!;
+        expect(s.alpha[500 * side], 0);
+        expect(s.alpha[999 * side + 200], 0);
+        expect(s.alpha[50 * side], 255);
+        expect(s.alpha[999 * side + 500], 255);
+      });
+    });
+
     test('(l) not inverted, the shape stays as it is', () {
       final m = maskOf(['90']);
       final shape = clean(m, [at(m, 0, 0)])!;
