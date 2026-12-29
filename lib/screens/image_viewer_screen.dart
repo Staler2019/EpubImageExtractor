@@ -570,7 +570,10 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       scale: _scale,
       multiTouched: _session.multiTouched,
     );
-    if (_mode == GestureMode.ignore || _mode == GestureMode.zoom) {
+    // Objects reach the picture's edge, so a cutout takes taps there too; a
+    // Back swipe is cancelled by the system or moves too far to be one.
+    if (_mode == GestureMode.zoom ||
+        _mode == GestureMode.ignore && !_cutout.state.isActive) {
       _spoilTap();
     }
     // A lifted object can be zoomed and panned, but not swiped away.
