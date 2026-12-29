@@ -405,9 +405,29 @@ void main() {
       expect(scale, greaterThan(1.5));
       expect(tester.widget<CutoutLayer>(layer).scale, scale);
 
-      for (var i = 0; i < 4; i++) {
-        await tester.flingFrom(mid, const Offset(-300, 0), 1500);
+      Future<void> pull(Offset by) async {
+        final one = await tester.startGesture(mid - const Offset(50, 0));
+        final two = await tester.startGesture(
+          mid + const Offset(50, 0),
+          pointer: 94,
+        );
+        for (var i = 0; i < 10; i++) {
+          await one.moveBy(by / 10);
+          await two.moveBy(by / 10);
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await one.up();
+        await two.up();
         await tester.pumpAndSettle();
+      }
+
+      final place = pageTransform(tester).storage[12];
+      await tester.flingFrom(mid, const Offset(-300, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(pageTransform(tester).storage[12], place, reason: 'one finger');
+
+      for (var i = 0; i < 4; i++) {
+        await pull(const Offset(-300, 0));
       }
       expect(pageTransform(tester).storage[12], 400 - 400 * scale);
       expect(pagePixels(tester), 0);
@@ -541,6 +561,8 @@ void main() {
       final swipe = await tester.startGesture(edge);
       await swipe.moveBy(const Offset(60, 0));
       await swipe.up();
+      await tester.pump();
+      expect(find.byType(SnackBar), findsNothing, reason: 'nothing drawn');
       final taken = await tester.startGesture(edge);
       await taken.cancel();
       await settle(tester);
@@ -619,6 +641,363 @@ void main() {
       );
       expect(shown().markers.last, const SelectionPoint.include(0.4, 0.25));
       expect(shown().object!.bounds.left, 0.3);
+    });
+
+    group('drawing', () {
+      CutoutLayer shown(WidgetTester tester) =>
+          tester.widget<CutoutLayer>(layer);
+      List<Offset> line(WidgetTester tester) => shown(tester).stroke!.value;
+
+      Future<int> alphaAt(WidgetTester tester, double x, double y) async {
+        final image = shown(tester).object!.alpha;
+        final data = (await tester.runAsync(image.toByteData))!;
+        final at = (y * image.height).floor() * image.width;
+        return data.getUint8((at + (x * image.width).floor()) * 4 + 3);
+      }
+
+      /// The corners of a box, back to the first.
+      List<Offset> corners(
+        WidgetTester t,
+        double l,
+        double u,
+        double r,
+        double b,
+      ) => [
+        on(t, l, u),
+        on(t, r, u),
+        on(t, r, b),
+        on(t, l, b),
+        on(t, l, u + 0.02),
+      ];
+
+      Future<void> follow(TestGesture finger, List<Offset> way) async {
+        for (final p in way) {
+          await finger.moveTo(p);
+        }
+      }
+
+      Future<void> draw(
+        WidgetTester tester,
+        List<Offset> way, {
+        PointerDeviceKind kind = PointerDeviceKind.touch,
+        int buttons = kPrimaryButton,
+      }) async {
+        final finger = await tester.startGesture(
+          way.first,
+          kind: kind,
+          buttons: buttons,
+        );
+        await follow(finger, way.skip(1).toList());
+        await finger.up();
+        await tester.pump();
+      }
+
+      testWidgets(
+        '(as) Exclude and a loop take a part away, a tap still adds',
+        (tester) async {
+          await openViewer(tester);
+          await lift(tester);
+          await tester.tap(find.text('Exclude'));
+          await tester.pump();
+          expect(await alphaAt(tester, 0.2, 0.2), 255);
+          await draw(tester, corners(tester, 0.1, 0.1, 0.3, 0.3));
+          expect(line(tester), isEmpty);
+          expect(
+            tester.getCenter(spinner).dx,
+            closeTo(on(tester, 0.2, 0).dx, 1),
+          );
+          expect(
+            tester.getCenter(spinner).dy,
+            closeTo(on(tester, 0, 0.2).dy, 8),
+          );
+          await until(tester, () => isLifted(tester));
+          expect(await alphaAt(tester, 0.2, 0.2), 0);
+          expect(await alphaAt(tester, 0.4, 0.2), 255);
+          expect(shown(tester).markers.single.mode, PointMode.exclude);
+          expect(engine.asked, hasLength(1));
+          expect(find.byType(SnackBar), findsNothing);
+
+          await tester.tap(find.text('Include'));
+          await tester.pump();
+          await tester.tapAt(on(tester, 0.4, 0.7));
+          await tester.pump();
+          await until(
+            tester,
+            () => engine.asked.length == 2 && isLifted(tester),
+          );
+          expect(shown(tester).markers, hasLength(2));
+          expect(await alphaAt(tester, 0.2, 0.2), 0);
+
+          await tester.tap(inPanel(find.byTooltip('Undo')));
+          await until(tester, () => shown(tester).markers.length == 1);
+          await tester.tap(inPanel(find.byTooltip('Undo')));
+          await until(tester, () => shown(tester).markers.isEmpty);
+          expect(await alphaAt(tester, 0.2, 0.2), 255);
+        },
+      );
+
+      testWidgets('(at) the line starts where the finger came down', (
+        tester,
+      ) async {
+        await openViewer(tester);
+        await lift(tester);
+        final way = corners(tester, 0.2, 0.2, 0.4, 0.4);
+        final finger = await tester.startGesture(way.first);
+        await finger.moveBy(const Offset(kTouchSlop - 1, 0));
+        expect(line(tester), isEmpty, reason: 'may still be a tap');
+        await follow(finger, way.skip(1).toList());
+        expect(line(tester).first.dx, closeTo(0.2, 1e-9));
+        expect(line(tester).first.dy, closeTo(0.2, 1e-9));
+        expect(line(tester).last.dy, closeTo(0.22, 1e-9));
+        // It stays on the picture.
+        await finger.moveTo(on(tester, 0.4, 1.2));
+        expect(line(tester).last, const Offset(0.4, 1));
+        await finger.moveTo(way.first);
+        await finger.up();
+        await tester.pump();
+        expect(line(tester), isEmpty);
+        await until(tester, () => isLifted(tester));
+      });
+
+      testWidgets('(au) what is no loop is told and changes nothing', (
+        tester,
+      ) async {
+        await openViewer(tester);
+        await lift(tester);
+        final before = shown(tester).object;
+        await draw(tester, [on(tester, 0.1, 0.5), on(tester, 0.7, 0.6)]);
+        expect(find.text('Draw a loop around the area.'), findsOneWidget);
+        expect(shown(tester).object, same(before));
+        expect(undoButton(tester).onPressed, isNull);
+      });
+
+      final spoilers =
+          <String, Future<void> Function(WidgetTester, TestGesture)>{
+            'a second finger': (tester, finger) async {
+              final other = await tester.startGesture(
+                on(tester, 0.7, 0.7),
+                pointer: 95,
+              );
+              await other.up();
+            },
+            'the system taking the touch': (tester, finger) => finger.cancel(),
+            'another size': (tester, finger) async {
+              tester.view.physicalSize = const Size(500, 856);
+              await tester.pump();
+              await tester.pump();
+            },
+          };
+      for (final MapEntry(key: name, value: spoil) in spoilers.entries) {
+        testWidgets('(av) $name ends the line without a step', (tester) async {
+          await openViewer(tester);
+          await lift(tester);
+          final before = shown(tester).object;
+          final way = corners(tester, 0.1, 0.1, 0.4, 0.4);
+          final finger = await tester.startGesture(way.first);
+          await follow(finger, way.skip(1).toList());
+          expect(line(tester), isNotEmpty);
+          await spoil(tester, finger);
+          await tester.pump();
+          expect(line(tester), isEmpty);
+          if (name != 'the system taking the touch') {
+            await follow(finger, way);
+            expect(line(tester), isEmpty, reason: 'the finger still down');
+            await finger.up();
+          }
+          await settle(tester);
+          expect(shown(tester).object, same(before));
+          expect(undoButton(tester).onPressed, isNull);
+          expect(find.byType(SnackBar), findsNothing);
+        });
+      }
+
+      testWidgets('(aw) Close ends the line; the finger draws no more', (
+        tester,
+      ) async {
+        await openViewer(tester);
+        await lift(tester);
+        final way = corners(tester, 0.1, 0.1, 0.4, 0.4);
+        final finger = await tester.startGesture(way.first);
+        await follow(finger, way.skip(1).toList());
+        tester.widget<CutoutPanel>(panel).onClose();
+        await tester.pump();
+        await follow(finger, way);
+        await finger.up();
+        await settle(tester);
+        expect(layer, findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        await lift(tester);
+        expect(line(tester), isEmpty);
+      });
+
+      testWidgets('(ax) the touch that lifts the object does not draw', (
+        tester,
+      ) async {
+        await openViewer(tester);
+        final way = corners(tester, 0.1, 0.1, 0.4, 0.4);
+        final finger = await tester.startGesture(way.first);
+        await tester.pump(const Duration(milliseconds: 500));
+        await until(tester, () => isLifted(tester));
+        await follow(finger, way.skip(1).toList());
+        expect(line(tester), isEmpty);
+        await finger.up();
+        await settle(tester);
+        expect(undoButton(tester).onPressed, isNull);
+        expect(find.byType(SnackBar), findsNothing);
+      });
+
+      testWidgets('(bc) nor does one begun while the object is looked for', (
+        tester,
+      ) async {
+        await openViewer(tester);
+        final late = Completer<void>();
+        engine.answer = (points) async {
+          await late.future;
+          return engine.half(points);
+        };
+        await press(tester, on(tester, 0.25, 0.5));
+        final way = corners(tester, 0.1, 0.1, 0.4, 0.4);
+        final finger = await tester.startGesture(way.first);
+        await follow(finger, way.skip(1).toList());
+        expect(line(tester), isEmpty);
+        late.complete();
+        await until(tester, () => isLifted(tester));
+        await follow(finger, way);
+        expect(line(tester), isEmpty);
+        await finger.up();
+        await settle(tester);
+        expect(undoButton(tester).onPressed, isNull);
+      });
+
+      testWidgets(
+        '(ay) not from where Back is swiped, nor beside the picture',
+        (tester) async {
+          await openViewer(tester);
+          tester.view.systemGestureInsets = const FakeViewPadding(
+            left: 30,
+            right: 30,
+          );
+          await tester.pump();
+          await lift(tester);
+          for (final from in [
+            on(tester, 0.05, 0.1),
+            on(tester, 0.95, 0.1),
+            on(tester, 0.3, 0) - const Offset(0, 25),
+          ]) {
+            final finger = await tester.startGesture(from);
+            await follow(finger, corners(tester, 0.1, 0.1, 0.4, 0.4));
+            expect(line(tester), isEmpty, reason: '$from');
+            await finger.up();
+          }
+          await settle(tester);
+          expect(undoButton(tester).onPressed, isNull);
+
+          final from = on(tester, 0.3, 0) - const Offset(0, 23);
+          final finger = await tester.startGesture(from);
+          await follow(finger, corners(tester, 0.1, 0.1, 0.4, 0.4));
+          expect(line(tester).first, const Offset(0.3, 0));
+          await finger.cancel();
+          await tester.pump();
+        },
+      );
+
+      testWidgets('(az) a mouse draws with its main button only', (
+        tester,
+      ) async {
+        await openViewer(tester);
+        await lift(tester);
+        final way = corners(tester, 0.1, 0.1, 0.4, 0.4);
+        await draw(
+          tester,
+          way,
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryButton,
+        );
+        await settle(tester);
+        expect(undoButton(tester).onPressed, isNull);
+        await draw(tester, way, kind: PointerDeviceKind.mouse);
+        await until(tester, () => undoButton(tester).onPressed != null);
+        expect(shown(tester).markers, hasLength(1));
+      });
+
+      testWidgets('(ba) zoomed in, one finger draws where it is seen', (
+        tester,
+      ) async {
+        await openViewer(tester);
+        await lift(tester);
+        final mid = on(tester, 0.5, 0.5);
+        final a = await tester.startGesture(mid - const Offset(50, 0));
+        final b = await tester.startGesture(
+          mid + const Offset(50, 0),
+          pointer: 96,
+        );
+        for (var i = 0; i < 10; i++) {
+          await a.moveBy(const Offset(-5, 0));
+          await b.moveBy(const Offset(5, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await b.up();
+        // The finger left still moves the picture, and draws nothing.
+        final before = pageTransform(tester).storage[12];
+        for (var i = 0; i < 5; i++) {
+          await a.moveBy(const Offset(10, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(pageTransform(tester).storage[12], greaterThan(before));
+        expect(line(tester), isEmpty);
+        await a.up();
+        await tester.pumpAndSettle();
+
+        final m = pageTransform(tester).clone();
+        final scale = m.storage[0];
+        expect(scale, greaterThan(1.3));
+        final area = tester.getRect(
+          find.byKey(const Key('viewer-picture-area')),
+        );
+        final at = area.center;
+        final top = (area.height - 400) / 2;
+        final local =
+            (at - area.topLeft - Offset(m.storage[12], m.storage[13])) / scale;
+        final finger = await tester.startGesture(at);
+        for (final by in const [
+          Offset(-60, 0),
+          Offset(0, 60),
+          Offset(60, 0),
+          Offset(0, -55),
+        ]) {
+          await finger.moveBy(by);
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(pageTransform(tester), m);
+        final first = line(tester).first;
+        expect(first.dx, closeTo(local.dx / 400, 1e-6));
+        expect(first.dy, closeTo((local.dy - top) / 400, 1e-6));
+        await finger.up();
+        await tester.pump();
+        await until(tester, () => undoButton(tester).onPressed != null);
+      });
+
+      testWidgets('(bb) what is drawn while computing comes after', (
+        tester,
+      ) async {
+        await openViewer(tester);
+        await lift(tester);
+        final slow = Completer<ConfidenceMask?>();
+        engine.answer = (_) => slow.future;
+        await tester.tapAt(on(tester, 0.4, 0.8));
+        await tester.pump();
+        await tester.tap(find.text('Exclude'));
+        await tester.pump();
+        await draw(tester, corners(tester, 0.1, 0.1, 0.3, 0.3));
+        expect(shown(tester).markers, isEmpty);
+        slow.complete(engine.half(const [SelectionPoint.include(0.4, 0.8)]));
+        await until(tester, () => shown(tester).markers.length == 2);
+        expect(shown(tester).markers.map((m) => m.mode), [
+          PointMode.include,
+          PointMode.exclude,
+        ]);
+        await until(tester, () => isLifted(tester));
+      });
     });
 
     testWidgets('(k) Close puts the object down; the next press starts over', (

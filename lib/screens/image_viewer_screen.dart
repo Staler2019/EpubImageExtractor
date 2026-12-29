@@ -163,7 +163,16 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   static const double _tapSlack = 24;
   late final CutoutController _cutout;
   Timer? _press;
+
+  /// What a tap or a loop on the picture does.
   PointMode _tapMode = PointMode.include;
+
+  /// The places of the current touch, in fractions of the picture, if it may
+  /// draw a loop round a part.
+  List<Offset>? _strokeWay;
+
+  /// The line on screen: [_strokeWay] once the touch is no longer a tap.
+  final _stroke = ValueNotifier<List<Offset>>(const []);
   bool _savingCutout = false;
   final _barsKey = GlobalKey();
 
@@ -218,6 +227,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       ..removeListener(_onCutout)
       ..dispose();
     if (_hidden) _setSystemBars(hidden: false);
+    _stroke.dispose();
     _chrome.dispose();
     _spring.dispose();
     _pages.dispose();
@@ -290,8 +300,10 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       } else if (_cutout.state.isActive) {
         _spoilTap();
       }
+      _strokeWay = _mayDraw(e) ? [?_onCutPicture(e.position, _tapSlack)] : null;
     } else {
       _spoilTap();
+      _dropStroke();
     }
   }
 
@@ -303,14 +315,15 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
 
   void _onPointerMove(PointerMoveEvent e) {
     final down = _tapDown;
-    if (down != null && (e.position - down).distance > kTouchSlop) {
-      _spoilTap();
-    }
+    final moved = down != null && (e.position - down).distance > kTouchSlop;
+    if (moved) _spoilTap();
+    _draw(e.position, begins: moved);
   }
 
   void _onPointerUp(PointerUpEvent e) {
     _session = _session.pointerUp();
     if (_session.downCount != 0) return;
+    _endStroke();
     final downTime = _tapDownTime;
     if (!_tapSpoiled &&
         downTime != null &&
@@ -327,6 +340,47 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   void _onPointerCancel(PointerCancelEvent e) {
     _session = _session.pointerUp();
     _spoilTap();
+    _dropStroke();
+  }
+
+  // ---- lasso --------------------------------------------------------------
+
+  /// Whether a touch at [e] may draw: an object is lifted, and it is neither
+  /// another mouse button nor where the system takes a Back swipe.
+  bool _mayDraw(PointerDownEvent e) {
+    if (_cutout.state.current == null || e.buttons != kPrimaryButton) {
+      return false;
+    }
+    final inset = MediaQuery.systemGestureInsetsOf(context);
+    final x = e.position.dx;
+    return x >= inset.left &&
+        x <= MediaQuery.sizeOf(context).width - inset.right;
+  }
+
+  /// Takes the line on to [at], if the touch draws.
+  void _draw(Offset at, {required bool begins}) {
+    final way = _strokeWay;
+    if (way == null || way.isEmpty) return;
+    final p = _onCutPicture(at, double.infinity);
+    if (p == null) return;
+    way.add(p);
+    if (begins || _stroke.value.isNotEmpty) _stroke.value = [...way];
+  }
+
+  void _endStroke() {
+    final loop = _stroke.value;
+    final shown = _cutPictureRect()?.size;
+    final drawn = _strokeWay != null && loop.isNotEmpty;
+    _dropStroke();
+    if (drawn && shown != null) {
+      unawaited(_cutout.lasso(_tapMode, loop, shown: shown));
+    }
+  }
+
+  /// Forgets the line; the touch draws no more.
+  void _dropStroke() {
+    _strokeWay = null;
+    _stroke.value = const [];
   }
 
   void _toggleChrome() {
@@ -467,12 +521,26 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     ),
   );
 
+  /// Where the picture being cut is on screen.
+  Rect? _cutPictureRect() {
+    final picture = _cutout.picture;
+    if (picture == null) return null;
+    return _pictureRect(
+      Size(picture.width.toDouble(), picture.height.toDouble()),
+    );
+  }
+
+  /// [at] in fractions of the picture being cut; its edge up to [slack] beside
+  /// it.
+  Offset? _onCutPicture(Offset at, double slack) {
+    final p = normalisedImagePoint(at, _cutPictureRect(), slack: slack);
+    return p == null ? null : Offset(p.x, p.y);
+  }
+
   void _addCutoutPoint(Offset at) {
-    final picture = _cutout.picture!;
-    final size = Size(picture.width.toDouble(), picture.height.toDouble());
-    final p = normalisedImagePoint(at, _pictureRect(size), slack: _tapSlack);
+    final p = _onCutPicture(at, _tapSlack);
     if (p == null) return;
-    unawaited(_cutout.tap(SelectionPoint.of(_tapMode, p.x, p.y)));
+    unawaited(_cutout.tap(SelectionPoint.of(_tapMode, p.dx, p.dy)));
   }
 
   void _onCutout() {
@@ -579,8 +647,12 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         _mode == GestureMode.ignore && !_cutout.state.isActive) {
       _spoilTap();
     }
-    // A lifted object can be zoomed and panned, but not swiped away.
-    if (_cutout.state.isActive && _mode == GestureMode.undecided) {
+    // A lifted object can be zoomed and panned with two fingers, but not swiped
+    // away; one finger draws.
+    if (_cutout.state.isActive && _mode == GestureMode.undecided ||
+        _cutout.state.current != null &&
+            _mode == GestureMode.pan &&
+            !_session.multiTouched) {
       _mode = GestureMode.inert;
     }
     _startScale = _scale;
@@ -874,6 +946,12 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     return LayoutBuilder(
       key: const Key('viewer-picture-area'),
       builder: (context, constraints) {
+        if (_strokeWay != null && _box != constraints.biggest) {
+          // The picture moves from under the finger.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _dropStroke();
+          });
+        }
         _box = constraints.biggest;
         _areaContext = context;
         return Listener(
@@ -924,6 +1002,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
                           object: _cutout.object,
                           markers: selection?.markers ?? const [],
                           inverted: selection?.inverted ?? false,
+                          stroke: _stroke,
                         ),
                       ],
                     );

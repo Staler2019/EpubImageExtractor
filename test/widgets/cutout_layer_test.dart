@@ -8,6 +8,7 @@ import 'package:epud_image_extractor/models/confidence_mask.dart';
 import 'package:epud_image_extractor/models/cutout_selection.dart';
 import 'package:epud_image_extractor/services/cutout_renderer.dart';
 import 'package:epud_image_extractor/widgets/cutout_layer.dart';
+import 'package:epud_image_extractor/widgets/lasso_stroke_painter.dart';
 
 import '../helpers/cutout_fixture.dart';
 
@@ -176,6 +177,70 @@ void main() {
     expect(of(plus).shouldRepaint(of(plus)), isFalse);
     expect(of(plus).shouldRepaint(of(minus)), isTrue);
     expect(of(plus).shouldRepaint(of(plus, inverted: true)), isTrue);
+  });
+
+  group('stroke', () {
+    /// The colours down the middle of a 100 x 200 box, with a line drawn
+    /// across the picture's middle.
+    Future<Color Function(double x, double y)> drawn(double scale) async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)..scale(scale);
+      LassoStrokePainter(
+        picture: picture,
+        stroke: ValueNotifier(const [Offset(0.2, 0.5), Offset(0.8, 0.5)]),
+        scale: scale,
+        color: _primary,
+      ).paint(canvas, const Size(100, 200));
+      final w = (100 * scale).round();
+      final image = await recorder.endRecording().toImage(w, 2 * w);
+      final data = (await image.toByteData())!;
+      return (x, y) {
+        final i = (y.floor() * w + x.floor()) * 4;
+        return Color.fromARGB(
+          data.getUint8(i + 3),
+          data.getUint8(i),
+          data.getUint8(i + 1),
+          data.getUint8(i + 2),
+        );
+      };
+    }
+
+    test('(l) it is 3 px wide at any zoom, on the picture', () async {
+      for (final scale in [1.0, 2.0]) {
+        final at = await drawn(scale);
+        final y = 100 * scale;
+        expect(at(50 * scale, y), _primary);
+        expect(at(50 * scale, y + 2.5), clear);
+        expect(at(50 * scale, y - 3), clear);
+        expect(at(10 * scale, y), clear);
+        expect(at(50 * scale, y + 1).a, greaterThan(0.4));
+      }
+    });
+
+    testWidgets('(m) it is painted again when the line grows, alone', (
+      tester,
+    ) async {
+      final stroke = ValueNotifier(const <Offset>[]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CutoutLayer(
+            picture: picture,
+            object: object,
+            stroke: stroke,
+            scale: 1,
+          ),
+        ),
+      );
+      Finder paint(bool Function(CustomPainter? p) of) =>
+          find.byWidgetPredicate((w) => w is CustomPaint && of(w.painter));
+      final line = tester.renderObject(paint((p) => p is LassoStrokePainter));
+      final lifted = tester.renderObject(paint((p) => p is CutoutPainter));
+      stroke.value = const [Offset(0.2, 0.5), Offset(0.8, 0.5)];
+      expect(line.debugNeedsPaint, isTrue);
+      // What needs painting is painted with all that shares its layer.
+      expect(lifted.parent!.debugNeedsPaint, isFalse);
+      await tester.pump();
+    });
   });
 
   group('widget', () {

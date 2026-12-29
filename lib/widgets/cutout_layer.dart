@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import '../models/cutout_selection.dart';
 import '../services/cutout_renderer.dart';
 import '../utils/hero_rect.dart';
+import 'lasso_stroke_painter.dart';
 
 /// Lies over a contain-fitted [picture] in the viewer: the object lifted out of
-/// the dimmed picture, and a spinner at the point being worked on.
+/// the dimmed picture, the line being drawn, and a spinner at the point being
+/// worked on.
 class CutoutLayer extends StatelessWidget {
   const CutoutLayer({
     super.key,
@@ -18,6 +20,7 @@ class CutoutLayer extends StatelessWidget {
     this.object,
     this.markers = const [],
     this.inverted = false,
+    this.stroke,
   });
 
   final ui.Image picture;
@@ -38,12 +41,16 @@ class CutoutLayer extends StatelessWidget {
   /// Whether [object] is the rest of the picture.
   final bool inverted;
 
+  /// The line under the finger, in fractions of the picture.
+  final ValueListenable<List<Offset>>? stroke;
+
   static const double _spinner = 36;
 
   @override
   Widget build(BuildContext context) {
     final object = this.object;
     final pressed = this.pressed;
+    final stroke = this.stroke;
     final cs = Theme.of(context).colorScheme;
     return Stack(
       fit: StackFit.expand,
@@ -58,6 +65,18 @@ class CutoutLayer extends StatelessWidget {
               scale: scale,
               primary: cs.primary,
               onPrimary: cs.onPrimary,
+            ),
+          ),
+        if (stroke != null)
+          // The object below is costly to draw, and stays as it is.
+          RepaintBoundary(
+            child: CustomPaint(
+              painter: LassoStrokePainter(
+                picture: picture,
+                stroke: stroke,
+                scale: scale,
+                color: cs.primary,
+              ),
             ),
           ),
         if (pressed != null)
