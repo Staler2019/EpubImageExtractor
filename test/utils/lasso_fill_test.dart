@@ -116,6 +116,20 @@ void main() {
     expect(lassoAnchor(upsideDown).dy, lessThan(3));
   });
 
+  test('(l) the anchor of an even shape is its middle, not its border', () {
+    final anchor = lassoAnchor(box(10, 20, 50, 80));
+    expect(anchor.dx, closeTo(30, 1e-9));
+    expect(anchor.dy, closeTo(50, 1));
+    // Nearly as wide everywhere.
+    const slanted = [
+      Offset(10, 20),
+      Offset(52, 20),
+      Offset(50, 80),
+      Offset(10, 80),
+    ];
+    expect(lassoAnchor(slanted).dy, closeTo(50, 1));
+  });
+
   group('isLoop', () {
     test('(g) a swipe is none, bent or not', () {
       for (final bend in [0.0, 20.0, 60.0, 100.0]) {

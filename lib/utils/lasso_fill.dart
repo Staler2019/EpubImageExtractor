@@ -81,21 +81,28 @@ bool lassoContains(List<Offset> loop, Offset point) {
   return inside;
 }
 
-/// A place inside [loop], also when it is bent: the middle of its widest part.
+/// A place inside [loop], also when it is bent: the middle of a stretch about
+/// as wide as its widest one, as near to half its height as there is.
 Offset lassoAnchor(List<Offset> loop) {
   const lines = 64;
   final ys = loop.map((p) => p.dy);
   final top = ys.reduce(math.min);
-  final step = (ys.reduce(math.max) - top) / lines;
-  var at = loop.first;
-  var widest = 0.0;
-  if (step <= 0) return at;
-  _scan(loop, top, step, lines, (line, from, to) {
-    if (to - from <= widest) return;
-    widest = to - from;
-    at = Offset((from + to) / 2, top + (line + 0.5) * step);
-  });
-  return at;
+  final height = ys.reduce(math.max) - top;
+  final step = height / lines;
+  final stretches = <({double width, Offset middle})>[];
+  if (step > 0) {
+    _scan(loop, top, step, lines, (line, from, to) {
+      final middle = Offset((from + to) / 2, top + (line + 0.5) * step);
+      stretches.add((width: to - from, middle: middle));
+    });
+  }
+  if (stretches.isEmpty) return loop.first;
+  final widest = stretches.map((s) => s.width).reduce(math.max);
+  double away(Offset p) => (p.dy - top - height / 2).abs();
+  return stretches
+      .where((s) => s.width >= 0.9 * widest)
+      .map((s) => s.middle)
+      .reduce((a, b) => away(b) < away(a) ? b : a);
 }
 
 /// Whether [drawn], in pixels on screen, goes round something: its ends are
