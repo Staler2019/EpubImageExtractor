@@ -51,6 +51,23 @@ double iou(List<Offset> a, List<Offset> b) {
   return p.intersection(q).length / p.union(q).length;
 }
 
+/// An upright box [wide] px wide with its middle at [x], a point every 2 px.
+List<Offset> box(double wide, {double x = 60}) => [
+  for (var y = 20.0; y < 100; y += 2) Offset(x + wide / 2, y),
+  for (var d = wide / 2; d > -wide / 2; d -= 2) Offset(x + d, 100),
+  for (var y = 100.0; y > 20; y -= 2) Offset(x - wide / 2, y),
+  for (var d = -wide / 2; d < wide / 2; d += 2) Offset(x + d, 20),
+];
+
+double area(List<Offset> loop) {
+  var sum = 0.0;
+  for (final (i, p) in loop.indexed) {
+    final q = loop[(i + 1) % loop.length];
+    sum += p.dx * q.dy - q.dx * p.dy;
+  }
+  return sum.abs() / 2;
+}
+
 void main() {
   List<Offset> snap(Uint8List picture, List<Offset> loop, double band) =>
       snapLassoToEdges(picture, _side, _side, loop, band: band);
@@ -208,6 +225,37 @@ void main() {
     expect(left, isNotEmpty);
     for (final p in left) {
       expect(p.dx, lessThan(70));
+    }
+  });
+
+  final upright = {
+    'a dark line': paint((x, y) => (x - 60).abs() < 1.5 ? 0x402820 : 0xF0D0C0),
+    'two colours': paint((x, y) => x < 60 ? 0xC86464 : 0x3C8C8C),
+  };
+  for (final MapEntry(key: name, value: picture) in upright.entries) {
+    test('(k) $name: a slim loop over it does not fall flat', () {
+      for (final wide in [6.0, 8.0, 10.0, 14.0, 20.0]) {
+        for (final off in [-0.25, 0.0, 0.25]) {
+          final drawn = box(wide, x: 60 + off * wide);
+          for (final loop in [drawn, drawn.reversed.toList()]) {
+            expect(
+              area(snap(picture, loop, 12)) / area(loop),
+              greaterThan(0.3),
+              reason: '$wide px wide, $off off',
+            );
+          }
+        }
+      }
+    });
+  }
+
+  test('(l) a slim loop round a slim thing is still drawn to it', () {
+    final bar = paint(
+      (x, y) => (x - 60).abs() < 7 && y > 26 && y < 94 ? 0xC86464 : 0x3C8C8C,
+    );
+    final snapped = snap(bar, box(26), 8);
+    for (final p in snapped.where((p) => (p.dy - 60).abs() < 20)) {
+      expect((p.dx - 60).abs(), closeTo(7, 2));
     }
   });
 

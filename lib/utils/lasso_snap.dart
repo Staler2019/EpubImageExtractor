@@ -9,6 +9,8 @@ const int lassoSnapMargin = 9;
 
 /// Moves [loop], in pixels of a [width] x [height] RGBA picture, onto the edges
 /// near it: at most [band] pixels away, and where there is no edge it stays.
+/// Inward no point goes farther than a third of the way across the loop, so
+/// that the two sides of a slim one do not meet on the same edge.
 ///
 /// The band along the loop is laid out flat, one row per pixel of its length;
 /// the cheapest way through it, round and back to where it began, is the
@@ -21,7 +23,7 @@ List<Offset> snapLassoToEdges(
   required double band,
 }) {
   final line = _resample(loop);
-  final normals = _normals(line);
+  final inward = _inward(line);
   final edges = _edgesNear(line, band, rgba, width, height);
 
   const step = 0.5;
@@ -29,19 +31,25 @@ List<Offset> snapLassoToEdges(
   final across = 2 * reach + 1;
   final n = line.length;
   final cost = Float32List(n * across);
+  final room = _across(line, inward, 3 * band);
+  // More than any edge is worth.
+  const tooFar = 4.0;
   for (var i = 0; i < n; i++) {
     for (var k = 0; k < across; k++) {
       final offset = (k - reach) * step;
-      final p = line[i] + normals[i] * offset;
+      final p = line[i] + inward[i] * offset;
       final away = offset / band;
       cost[i * across + k] =
-          1 - _sample(edges, width, height, p) + 0.6 * away * away;
+          1 -
+          _sample(edges, width, height, p) +
+          0.6 * away * away +
+          (3 * offset > room[i] ? tooFar : 0);
     }
   }
   final path = _cheapestRound(cost, n, across);
   return [
     for (var i = 0; i < n; i++)
-      line[i] + normals[i] * ((path[i] - reach) * step),
+      line[i] + inward[i] * ((path[i] - reach) * step),
   ];
 }
 
@@ -108,17 +116,58 @@ List<Offset> _resample(List<Offset> loop) {
   return out;
 }
 
-/// The direction across the closed [line] at each of its points.
-List<Offset> _normals(List<Offset> line) {
+/// The direction into the closed [line], straight across it, at each point.
+List<Offset> _inward(List<Offset> line) {
   const near = 4;
   final n = line.length;
+  var turn = 0.0;
+  for (var i = 0; i < n; i++) {
+    final p = line[i] - line[0];
+    final q = line[(i + 1) % n] - line[0];
+    turn += p.dx * q.dy - q.dx * p.dy;
+  }
+  final side = turn < 0 ? 1.0 : -1.0;
   return [
     for (var i = 0; i < n; i++)
       () {
         final t = line[(i + near) % n] - line[(i - near) % n];
-        return Offset(t.dy, -t.dx) / (t.distance + 1e-6);
+        return Offset(t.dy, -t.dx) * side / (t.distance + 1e-6);
       }(),
   ];
+}
+
+/// How far it is from each point of the closed [line] straight [inward] to
+/// where the line comes by again; at most [most].
+Float64List _across(List<Offset> line, List<Offset> inward, double most) {
+  const cell = 4;
+  final cells = <(int, int), List<int>>{};
+  for (final (i, p) in line.indexed) {
+    (cells[(p.dx ~/ cell, p.dy ~/ cell)] ??= []).add(i);
+  }
+  final n = line.length;
+  final out = Float64List(n)..fillRange(0, n, most);
+  for (var i = 0; i < n; i++) {
+    final u = inward[i];
+    for (var s = 0; s < out[i]; s += cell) {
+      final at = line[i] + u * s.toDouble();
+      final x = at.dx ~/ cell;
+      final y = at.dy ~/ cell;
+      for (var cy = y - 1; cy <= y + 1; cy++) {
+        for (var cx = x - 1; cx <= x + 1; cx++) {
+          for (final j in cells[(cx, cy)] ?? const <int>[]) {
+            final d = line[j] - line[i];
+            final along = d.dx * u.dx + d.dy * u.dy;
+            if (along <= 0 || along >= out[i]) continue;
+            if ((d.dx * u.dy - d.dy * u.dx).abs() > 1) continue;
+            // Not the line's own bend just beside the point.
+            final apart = (i - j).abs();
+            if (math.min(apart, n - apart) > along + 2) out[i] = along;
+          }
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /// [values] at [p], between the pixels' middles; the border goes on outside.
