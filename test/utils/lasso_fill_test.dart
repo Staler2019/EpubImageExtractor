@@ -103,6 +103,19 @@ void main() {
     });
   });
 
+  test('(o) whole pixels: those with their middle inside', () {
+    List<int> row(List<Offset> loop) =>
+        lassoPixels([loop], 5, 3).sublist(5, 10);
+    expect(row(box(1, 0, 3.4, 3)), [0, 1, 1, 0, 0]);
+    expect(row(box(1, 0, 3.6, 3)), [0, 1, 1, 1, 0]);
+    expect(row(box(0.6, 0, 3, 3)), [0, 1, 1, 0, 0]);
+    expect(row(box(-9, -9, 2, 1.4)), [0, 0, 0, 0, 0]);
+    expect(row(box(-9, -9, 2, 1.6)), [1, 1, 0, 0, 0]);
+    expect(row(box(3, -9, 9, 9)), [0, 0, 0, 1, 1]);
+    final ring = [box(0, 0, 5, 3), box(1, 0, 4, 3).reversed.toList()];
+    expect(lassoPixels(ring, 5, 3).sublist(5, 10), [1, 0, 0, 0, 1]);
+  });
+
   test('(f) contains: inside, outside, and in the notch of a U', () {
     const u = [
       Offset(0, 0),

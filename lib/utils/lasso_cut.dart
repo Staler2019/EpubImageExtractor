@@ -41,7 +41,7 @@ LassoInside? refineLassoInside(
   final part = _partFor(loop, width, height, reach);
   final w = math.max(1, (part.width * part.scale).round());
   final h = math.max(1, (part.height * part.scale).round());
-  final fill = rasterizeLasso(
+  final inside = lassoPixels(
     [
       [
         for (final p in loop)
@@ -54,14 +54,6 @@ LassoInside? refineLassoInside(
     w,
     h,
   );
-  if (fill == null) return null;
-  final inside = Uint8List(w * h);
-  for (var y = 0, i = 0; y < fill.height; y++) {
-    final row = (fill.top + y) * w + fill.left;
-    for (var x = 0; x < fill.width; x++, i++) {
-      if (fill.coverage[i] >= 128) inside[row + x] = 1;
-    }
-  }
 
   final zones = _zones(inside, w, h, reach * w / part.width);
   final cut = _ColourCut(

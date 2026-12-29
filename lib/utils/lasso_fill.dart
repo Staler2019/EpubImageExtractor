@@ -77,6 +77,18 @@ LassoFill? rasterizeLasso(List<List<Offset>> loops, int width, int height) {
   );
 }
 
+/// The pixels of a [width] x [height] picture whose middle is inside [loops],
+/// filled as [rasterizeLasso] does, as ones.
+Uint8List lassoPixels(List<List<Offset>> loops, int width, int height) {
+  final out = Uint8List(width * height);
+  _scan(loops, 0, 1, height, (row, from, to) {
+    final first = math.max(0, (from - 0.5).ceil());
+    final end = math.min(width, (to - 0.5).ceil());
+    if (first < end) out.fillRange(row * width + first, row * width + end, 1);
+  });
+  return out;
+}
+
 /// Whether [point] is inside [loops], filled as [rasterizeLasso] does.
 bool lassoContains(List<List<Offset>> loops, Offset point) {
   var inside = false;
