@@ -50,10 +50,8 @@ CutoutShape? cleanAlphaMask(
 
   final stack = <int>[];
   for (final p in seeds) {
-    if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) continue;
-    final x = math.min((p.x * w).floor(), w - 1);
-    final y = math.min((p.y * h).floor(), h - 1);
-    if (values[y * w + x] >= minValue) stack.add(y * w + x);
+    final i = mask.indexAt(p.x, p.y);
+    if (i != null && values[i] >= minValue) stack.add(i);
   }
   if (stack.isEmpty) return null;
 

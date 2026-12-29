@@ -249,6 +249,42 @@ void main() {
       expect(c.state.steps, hasLength(4));
     });
 
+    test('(H) an included point the object still misses is told', () async {
+      await lift();
+      final before = c.object;
+      // Sure on the left, just below the cut of 0.5 on the right.
+      engine.answer = (_) => ConfidenceMask(
+        20,
+        10,
+        Uint8List.fromList([
+          for (var i = 0; i < 200; i++) i % 20 < 10 ? 255 : 127,
+        ]),
+      );
+      await c.tap(right);
+      expect(
+        c.state.notice!.message,
+        'Could not include this spot. Try a larger Area.',
+      );
+      expect(c.state.notice!.isError, isFalse);
+      expect(c.object, same(before));
+      expect(c.state.steps, hasLength(1));
+
+      // An excluded one is meant to be missed.
+      engine.answer = null;
+      await c.tap(const SelectionPoint.exclude(0.9, 0.1));
+      expect(c.state.notice, isNull);
+      expect(c.state.steps, hasLength(2));
+    });
+
+    test('(I) one exactly at the cut is in', () async {
+      await lift();
+      engine.answer = (_) =>
+          ConfidenceMask(20, 10, Uint8List(200)..fillRange(0, 200, 128));
+      await c.tap(right);
+      expect(c.state.notice, isNull);
+      expect(c.state.steps, hasLength(2));
+    });
+
     test('(E) a waiting tap goes on after one that failed', () async {
       await lift();
       final slow = Completer<ConfidenceMask?>();

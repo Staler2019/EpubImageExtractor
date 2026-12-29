@@ -136,11 +136,20 @@ class CutoutController extends ChangeNotifier {
         found?.object.dispose();
         return;
       }
+      final including = point.mode == PointMode.include;
       if (found != null) {
-        _replaceObject(found.object, _state.push(found.step));
-        return;
+        final (:step, :object) = found;
+        final sure = step.mask.confidenceAt(point.x, point.y) ?? 0;
+        if (!including || sure >= step.selection.cut * 255) {
+          _replaceObject(object, _state.push(step));
+          return;
+        }
+        // The marker would claim what the object does not show.
+        object.dispose();
       }
-      notice = const CutoutNotice.notFound();
+      notice = including
+          ? const CutoutNotice.notIncluded()
+          : const CutoutNotice.notFound();
     } catch (e) {
       if (run != _run) return;
       if (_isWithdrawn(e)) return close();

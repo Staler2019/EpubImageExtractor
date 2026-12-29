@@ -936,7 +936,7 @@ void main() {
         await tester.tapAt(on(tester, 0.75, 0.25));
         await until(
           tester,
-          () => find.text('No object found here').evaluate().isNotEmpty,
+          () => find.textContaining('Could not include').evaluate().isNotEmpty,
         );
         await messageGone(tester);
         expect(find.byType(SnackBar), findsNothing);
