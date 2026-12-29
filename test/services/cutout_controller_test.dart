@@ -448,6 +448,31 @@ void main() {
       expect(c.area, closeTo(60, 1e-9));
     });
 
+    test('(K) a tap waits for the end of a drag', () async {
+      renderer.gated = true;
+      final drag = c.dragArea(40);
+      final tap = c.tap(right);
+      final end = c.endArea(40);
+      renderer.gated = false;
+      await renderer.open(0);
+      await Future.wait([drag, tap, end]);
+      expect(c.state.steps, hasLength(3));
+      expect(c.state.steps[1].selection.points, hasLength(1));
+      expect(c.state.current!.selection.points.last, right);
+      expect(c.area, closeTo(40, 1e-9));
+    });
+
+    test('(L) a tap in the last cut of a drag is added after it', () async {
+      renderer.gated = true;
+      final end = c.endArea(70);
+      final tap = c.tap(right);
+      renderer.gated = false;
+      await renderer.open(0);
+      await Future.wait([end, tap]);
+      expect(c.state.steps, hasLength(3));
+      expect(c.state.current!.selection.points.last, right);
+    });
+
     test('(v) no undo under a second drag; the slider goes on', () async {
       renderer.gated = true;
       final first = c.dragArea(40);

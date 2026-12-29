@@ -106,17 +106,17 @@ class CutoutController extends ChangeNotifier {
   final _tapped = <SelectionPoint>[];
 
   /// Adds [point] to the lifted object's selection, after the step that is
-  /// being computed, if any.
+  /// being computed and the drag of the Area slider, if any.
   Future<void> tap(SelectionPoint point) async {
-    if (_state.current == null || _dragged != null) return;
+    if (_state.current == null) return;
     _tapped.add(point);
     await _addTapped();
   }
 
-  /// Adds the waiting points, unless a step is being computed: that one does
-  /// it when done.
+  /// Adds the waiting points, unless a step is being computed or the slider is
+  /// dragged: those do it when done.
   Future<void> _addTapped() async {
-    while (_tapped.isNotEmpty && !_state.busy) {
+    while (_tapped.isNotEmpty && !_state.busy && _dragged == null) {
       await _add(_tapped.removeAt(0));
     }
   }
@@ -218,6 +218,7 @@ class CutoutController extends ChangeNotifier {
     } finally {
       if (run == _run) _cutting = false;
     }
+    await _addTapped();
   }
 
   /// The selection of the last cut that kept something in this drag.
