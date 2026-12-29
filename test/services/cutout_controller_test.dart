@@ -108,6 +108,23 @@ class DrawnRenderer extends GatedRenderer {
     if (e != null) throw e;
     return edge ?? loop;
   }
+
+  /// How far the finger might have been off, and what was found for it.
+  final reaches = <double>[];
+  List<List<ui.Offset>>? found;
+
+  @override
+  Future<List<List<ui.Offset>>> refine(
+    CutoutPixels pixels,
+    List<ui.Offset> loop, {
+    required double reach,
+  }) async {
+    reaches.add(reach);
+    await snapping?.future;
+    final e = snapError;
+    if (e != null) throw e;
+    return found ?? [loop];
+  }
 }
 
 void main() {
@@ -895,7 +912,7 @@ void main() {
       () async {
         final asked = engine.asked.length;
         expect(await alphaAt(0.1, 0.2), 255);
-        await c.lasso(exclude, corner, shown: shown);
+        await c.lasso(exclude, corner, shown: shown, byFinger: false);
         expect(await alphaAt(0.1, 0.2), 0);
         expect(await alphaAt(0.4, 0.2), 255);
         expect(c.state.steps, hasLength(3));
@@ -911,7 +928,7 @@ void main() {
     );
 
     test('(b) Include adds a part', () async {
-      await c.lasso(include, beside, shown: shown);
+      await c.lasso(include, beside, shown: shown, byFinger: false);
       expect(await alphaAt(0.8, 0.2), 255);
       expect(await alphaAt(0.8, 0.8), 0);
       expect(c.object!.bounds.right, 1);
@@ -919,13 +936,13 @@ void main() {
 
     test('(o) the part goes up to the edge found, not the line', () async {
       renderer.edge = box(0, 0, 0.4, 0.5);
-      await c.lasso(exclude, corner, shown: shown);
+      await c.lasso(exclude, corner, shown: shown, byFinger: false);
       expect(await alphaAt(0.35, 0.2), 0);
       expect(await alphaAt(0.45, 0.2), 255);
     });
 
     test('(c) points elsewhere and the Area leave it as it is', () async {
-      await c.lasso(exclude, corner, shown: shown);
+      await c.lasso(exclude, corner, shown: shown, byFinger: false);
       await c.tap(low);
       expect(c.state.steps, hasLength(4));
       expect(await alphaAt(0.1, 0.2), 0);
@@ -936,7 +953,7 @@ void main() {
     });
 
     test('(d) an opposite point in it brings it back', () async {
-      await c.lasso(exclude, corner, shown: shown);
+      await c.lasso(exclude, corner, shown: shown, byFinger: false);
       await c.tap(const SelectionPoint.include(0.1, 0.2));
       expect(c.state.notice, isNull);
       expect(c.state.current!.selection.regions, isEmpty);
@@ -944,7 +961,7 @@ void main() {
     });
 
     test('(e) an include point in an added one is in already', () async {
-      await c.lasso(include, beside, shown: shown);
+      await c.lasso(include, beside, shown: shown, byFinger: false);
       // The engine goes on with the left half only.
       final mask = engine.half(const [left]);
       engine.answer = (_) => mask;
@@ -958,9 +975,9 @@ void main() {
     test('(f) inverted, Exclude still takes away and Include adds', () async {
       await c.invert();
       expect(await alphaAt(0.8, 0.2), 255);
-      await c.lasso(exclude, beside, shown: shown);
+      await c.lasso(exclude, beside, shown: shown, byFinger: false);
       expect(await alphaAt(0.8, 0.2), 0);
-      await c.lasso(include, corner, shown: shown);
+      await c.lasso(include, corner, shown: shown, byFinger: false);
       expect(await alphaAt(0.1, 0.2), 255);
       expect(c.state.current!.selection.markers.map((m) => m.mode), [
         exclude,
@@ -980,7 +997,7 @@ void main() {
           box(0.1, 0.5, 0.9, 0.5),
           [const ui.Offset(0.1, 0.5)],
         ]) {
-          await c.lasso(exclude, line, shown: shown);
+          await c.lasso(exclude, line, shown: shown, byFinger: false);
           expect(c.state.notice!.message, 'Draw a loop around the area.');
           expect(c.state.notice!.isError, isFalse);
           expect(c.state.steps, before);
@@ -995,7 +1012,7 @@ void main() {
       final slow = Completer<ConfidenceMask?>();
       engine.answer = (_) => slow.future;
       final tap = c.tap(low);
-      await c.lasso(exclude, [ui.Offset.zero], shown: shown);
+      await c.lasso(exclude, [ui.Offset.zero], shown: shown, byFinger: false);
       expect(c.state.notice, isNotNull);
       expect((c.state.busy, c.state.pressed), (true, low));
       slow.complete(engine.half(const [low]));
@@ -1005,17 +1022,27 @@ void main() {
 
     test('(i) it may move 5 px on screen: 3 to 16 of the picture', () async {
       for (final width in [10.0, 20.0, 100.0]) {
-        await c.lasso(exclude, corner, shown: ui.Size(width, 200));
+        await c.lasso(
+          exclude,
+          corner,
+          shown: ui.Size(width, 200),
+          byFinger: false,
+        );
         await c.undo();
       }
       expect(renderer.bands, [10, 5, 3]);
-      await c.lasso(exclude, corner, shown: const ui.Size(5, 200));
+      await c.lasso(
+        exclude,
+        corner,
+        shown: const ui.Size(5, 200),
+        byFinger: false,
+      );
       expect(renderer.bands.last, 16);
     });
 
     test('(j) nothing left: the outline stays, with a notice', () async {
       final before = c.object;
-      await c.lasso(exclude, box(0, 0, 1, 1), shown: shown);
+      await c.lasso(exclude, box(0, 0, 1, 1), shown: shown, byFinger: false);
       expect(c.object, same(before));
       expect(c.state.notice!.message, 'No object found here');
       expect(c.state.steps, hasLength(2));
@@ -1030,7 +1057,7 @@ void main() {
         final n = c.state.notice;
         if (n != null) notices.add(n.message);
       });
-      final first = c.lasso(exclude, corner, shown: shown);
+      final first = c.lasso(exclude, corner, shown: shown, byFinger: false);
       final second = c.tap(low);
       renderer.snapping!.complete();
       await Future.wait([first, second]);
@@ -1041,12 +1068,12 @@ void main() {
 
     test('(l) loops and taps are done in the order they came', () async {
       renderer.snapping = Completer();
-      final first = c.lasso(exclude, corner, shown: shown);
+      final first = c.lasso(exclude, corner, shown: shown, byFinger: false);
       expect(c.state.busy, isTrue);
       expect(c.state.pressed!.mode, exclude);
       expect(c.state.pressed!.x, closeTo(0.125, 1e-9));
       final second = c.tap(low);
-      final third = c.lasso(include, beside, shown: shown);
+      final third = c.lasso(include, beside, shown: shown, byFinger: false);
       renderer.snapping!.complete();
       await Future.wait([first, second, third]);
       final steps = c.state.steps.skip(2).map((s) => s.selection).toList();
@@ -1060,7 +1087,7 @@ void main() {
 
     test('(m) one drawn while the slider is held waits for it', () async {
       await c.dragArea(60);
-      await c.lasso(exclude, corner, shown: shown);
+      await c.lasso(exclude, corner, shown: shown, byFinger: false);
       expect(c.state.steps, hasLength(2));
       await c.endArea(60);
       expect(c.state.steps, hasLength(4));
@@ -1068,10 +1095,65 @@ void main() {
       expect(await alphaAt(0.1, 0.2), 0);
     });
 
+    group('with a finger', () {
+      test('(p) it is up to 15 px off on screen, however large', () async {
+        for (final width in [10.0, 20.0, 100.0]) {
+          final size = ui.Size(width, 200);
+          await c.lasso(exclude, corner, shown: size, byFinger: true);
+          await c.undo();
+        }
+        expect(renderer.reaches, [30, 15, 3]);
+        expect(renderer.bands, isEmpty);
+      });
+
+      test('(q) the part is what was found, holes left out', () async {
+        renderer.found = [
+          box(0, 0, 0.5, 1),
+          box(0.1, 0.2, 0.3, 0.8).reversed.toList(),
+        ];
+        await c.lasso(exclude, corner, shown: shown, byFinger: true);
+        expect(await alphaAt(0.4, 0.5), 0);
+        expect(await alphaAt(0.2, 0.5), 255);
+        final region = c.state.current!.selection.regions.single;
+        expect(region.lines, renderer.found);
+        expect(region.mode, exclude);
+        await c.invert();
+        await c.lasso(include, corner, shown: shown, byFinger: true);
+        expect(c.state.current!.selection.regions.last.mode, exclude);
+      });
+
+      test('(r) one that fails says so; the next goes on', () async {
+        renderer.snapError = StateError('broken');
+        await c.lasso(exclude, corner, shown: shown, byFinger: true);
+        expect(c.state.notice!.isError, isTrue);
+        expect(c.state.steps, hasLength(2));
+        renderer.snapError = null;
+        await c.lasso(exclude, corner, shown: shown, byFinger: true);
+        expect(c.state.steps, hasLength(3));
+      });
+
+      test('(s) in turn with the mouse, and forgotten on close', () async {
+        renderer.snapping = Completer();
+        final first = c.lasso(exclude, corner, shown: shown, byFinger: true);
+        final second = c.lasso(include, beside, shown: shown, byFinger: false);
+        expect((renderer.reaches.length, renderer.bands.length), (1, 0));
+        renderer.snapping!.complete();
+        await Future.wait([first, second]);
+        expect((renderer.reaches.length, renderer.bands.length), (1, 1));
+        renderer.snapping = Completer();
+        final third = c.lasso(exclude, corner, shown: shown, byFinger: true);
+        c.close();
+        renderer.snapping!.complete();
+        await third;
+        expect(c.state.status, CutoutStatus.idle);
+        expect(c.object, isNull);
+      });
+    });
+
     test('(n) close forgets it, and those that wait', () async {
       renderer.snapping = Completer();
-      final first = c.lasso(exclude, corner, shown: shown);
-      final second = c.lasso(exclude, beside, shown: shown);
+      final first = c.lasso(exclude, corner, shown: shown, byFinger: false);
+      final second = c.lasso(exclude, beside, shown: shown, byFinger: false);
       c.close();
       renderer.snapping!.complete();
       await Future.wait([first, second]);
@@ -1079,7 +1161,7 @@ void main() {
       expect(c.state.status, CutoutStatus.idle);
       expect(c.state.notice, isNull);
       expect(c.object, isNull);
-      await c.lasso(exclude, corner, shown: shown);
+      await c.lasso(exclude, corner, shown: shown, byFinger: false);
       expect(renderer.bands, hasLength(1));
       expect(c.state.status, CutoutStatus.idle);
       await lift();

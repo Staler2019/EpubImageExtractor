@@ -171,6 +171,9 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   /// draw a loop round a part.
   List<Offset>? _strokeWay;
 
+  /// Whether a finger draws it, not a mouse or a pen.
+  bool _byFinger = false;
+
   /// The line on screen: [_strokeWay] once the touch is no longer a tap.
   final _stroke = ValueNotifier<List<Offset>>(const []);
   bool _savingCutout = false;
@@ -300,6 +303,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       } else if (_cutout.state.isActive) {
         _spoilTap();
       }
+      _byFinger = e.kind == PointerDeviceKind.touch;
       _strokeWay = _mayDraw(e) ? [?_onCutPicture(e.position, _tapSlack)] : null;
     } else {
       _spoilTap();
@@ -373,7 +377,9 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     final drawn = _strokeWay != null && loop.isNotEmpty;
     _dropStroke();
     if (drawn && shown != null) {
-      unawaited(_cutout.lasso(_tapMode, loop, shown: shown));
+      unawaited(
+        _cutout.lasso(_tapMode, loop, shown: shown, byFinger: _byFinger),
+      );
     }
   }
 

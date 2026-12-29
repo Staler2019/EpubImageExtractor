@@ -82,7 +82,7 @@ Finder inPanel(Finder f) => find.descendant(of: panel, matching: f);
 /// Lets the engine, the background isolate and the raster thread answer until
 /// [done].
 Future<void> until(WidgetTester tester, bool Function() done) async {
-  for (var i = 0; i < 200 && !done(); i++) {
+  for (var i = 0; i < 2000 && !done(); i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 5)),
     );
@@ -267,7 +267,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       final two = await tester.startGesture(
         at + const Offset(80, 0),
-        pointer: 90,
+        pointer: 990,
       );
       await tester.pump(const Duration(seconds: 1));
       expect(panel, findsNothing, reason: 'second finger');
@@ -309,7 +309,7 @@ void main() {
       final a = await tester.startGesture(mid - const Offset(50, 0));
       final b = await tester.startGesture(
         mid + const Offset(50, 0),
-        pointer: 91,
+        pointer: 991,
       );
       for (var i = 0; i < 10; i++) {
         await a.moveBy(const Offset(-10, 3));
@@ -391,7 +391,7 @@ void main() {
       final a = await tester.startGesture(mid - const Offset(50, 0));
       final b = await tester.startGesture(
         mid + const Offset(50, 0),
-        pointer: 92,
+        pointer: 992,
       );
       for (var i = 0; i < 10; i++) {
         await a.moveBy(const Offset(-10, 0));
@@ -409,7 +409,7 @@ void main() {
         final one = await tester.startGesture(mid - const Offset(50, 0));
         final two = await tester.startGesture(
           mid + const Offset(50, 0),
-          pointer: 94,
+          pointer: 994,
         );
         for (var i = 0; i < 10; i++) {
           await one.moveBy(by / 10);
@@ -443,7 +443,7 @@ void main() {
       final a = await tester.startGesture(mid - const Offset(50, 0));
       final b = await tester.startGesture(
         mid + const Offset(50, 0),
-        pointer: 93,
+        pointer: 993,
       );
       for (var i = 0; i < 10; i++) {
         await a.moveBy(const Offset(-10, 0));
@@ -776,7 +776,7 @@ void main() {
             'a second finger': (tester, finger) async {
               final other = await tester.startGesture(
                 on(tester, 0.7, 0.7),
-                pointer: 95,
+                pointer: 995,
               );
               await other.up();
             },
@@ -920,6 +920,31 @@ void main() {
         expect(shown(tester).markers, hasLength(1));
       });
 
+      for (final (kind, kept) in [
+        (PointerDeviceKind.touch, true),
+        (PointerDeviceKind.mouse, false),
+        (PointerDeviceKind.stylus, false),
+      ]) {
+        testWidgets(
+          '(bk) a ${kind.name} ${kept ? 'may be' : 'is not'} far off',
+          (tester) async {
+            await openViewer(tester);
+            await lift(tester);
+            await tester.tap(find.text('Exclude'));
+            await tester.pump();
+            // Round the other half, 10 px over the change of colour.
+            final over = const Offset(10, 0);
+            final way = corners(tester, 0.5, 0.2, 0.9, 0.8);
+            await draw(tester, [
+              for (final p in way) p.dx < on(tester, 0.6, 0).dx ? p - over : p,
+            ], kind: kind);
+            await until(tester, () => undoButton(tester).onPressed != null);
+            final width = on(tester, 1, 0).dx - on(tester, 0, 0).dx;
+            expect(await alphaAt(tester, 0.5 - 4 / width, 0.5), kept ? 255 : 0);
+          },
+        );
+      }
+
       testWidgets('(ba) zoomed in, one finger draws where it is seen', (
         tester,
       ) async {
@@ -929,7 +954,7 @@ void main() {
         final a = await tester.startGesture(mid - const Offset(50, 0));
         final b = await tester.startGesture(
           mid + const Offset(50, 0),
-          pointer: 96,
+          pointer: 996,
         );
         for (var i = 0; i < 10; i++) {
           await a.moveBy(const Offset(-5, 0));

@@ -9,7 +9,9 @@ import '../models/confidence_mask.dart';
 import '../models/cutout_selection.dart';
 import '../models/lasso_region.dart';
 import '../utils/cutout_mask.dart';
+import '../utils/lasso_cut.dart';
 import '../utils/lasso_snap.dart';
+import '../utils/mask_outline.dart';
 
 /// A picture's pixels as the engine takes them.
 class CutoutPixels {
@@ -116,6 +118,22 @@ class CutoutRenderer {
     ];
   }
 
+  /// The outlines, in fractions of the picture, of what [loop], drawn up to
+  /// [reach] of the [pixels] off, was meant to go round; [loop] itself if that
+  /// cannot be told.
+  Future<List<List<ui.Offset>>> refine(
+    CutoutPixels pixels,
+    List<ui.Offset> loop, {
+    required double reach,
+  }) async {
+    final lines = await compute(_refine, (
+      pixels: pixels,
+      loop: loop,
+      reach: reach,
+    ));
+    return lines.isEmpty ? [loop] : lines;
+  }
+
   /// The object of [mask] under [seeds] with [regions] added or taken away, or
   /// the rest of the picture when [inverted]. Null when there is none. The
   /// result tells the opacity at [probe].
@@ -214,6 +232,33 @@ typedef _SnapRequest = ({
 
 List<ui.Offset> _snap(_SnapRequest r) =>
     snapLassoToEdges(r.rgba, r.width, r.height, r.loop, band: r.band);
+
+typedef _RefineRequest = ({
+  CutoutPixels pixels,
+  List<ui.Offset> loop,
+  double reach,
+});
+
+/// Runs in a background isolate; empty when there is nothing to tell apart.
+List<List<ui.Offset>> _refine(_RefineRequest r) {
+  final CutoutPixels(:rgba, :width, :height) = r.pixels;
+  final loop = [for (final p in r.loop) p.scale(width * 1.0, height * 1.0)];
+  final found = refineLassoInside(rgba, width, height, loop, reach: r.reach);
+  if (found == null) return const [];
+  final part = found.part;
+  final across = part.width / found.width;
+  final down = part.height / found.height;
+  return [
+    for (final line in maskOutlines(found.mask, found.width, found.height))
+      [
+        for (final p in line)
+          ui.Offset(
+            (part.left + p.dx * across) / width,
+            (part.top + p.dy * down) / height,
+          ),
+      ],
+  ];
+}
 
 typedef _ShapeRequest = ({
   ConfidenceMask mask,

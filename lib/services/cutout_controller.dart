@@ -109,7 +109,11 @@ class CutoutController extends ChangeNotifier {
     _set(CutoutState.failure(notice));
   }
 
-  /// How far a drawn line may be off, in pixels on screen.
+  /// How far a line may be off, in pixels on screen: a finger covers what it
+  /// goes round.
+  static const double _fingerOff = 15;
+
+  /// The same for a mouse or a pen.
   static const double _drawnOff = 5;
 
   /// The same in pixels of the picture: finer is noise, and coarser finds other
@@ -130,11 +134,13 @@ class CutoutController extends ChangeNotifier {
 
   /// Adds the inside of [loop] to what is kept, or takes it away, in turn with
   /// the taps. The loop is in fractions of the picture, which is [shown] pixels
-  /// large on screen; it is moved onto the edges near it.
+  /// large on screen. One drawn [byFinger] stands for the thing it goes round;
+  /// any other is moved onto the edges near it.
   Future<void> lasso(
     PointMode mode,
     List<ui.Offset> loop, {
     required ui.Size shown,
+    required bool byFinger,
   }) async {
     if (_state.current == null) return;
     final drawn = [
@@ -151,7 +157,7 @@ class CutoutController extends ChangeNotifier {
       return;
     }
     final region = LassoRegion.of(mode, loop);
-    _waiting.add(() => _addRegion(region, shown.width));
+    _waiting.add(() => _addRegion(region, shown.width, byFinger: byFinger));
     await _addWaiting();
   }
 
@@ -194,26 +200,34 @@ class CutoutController extends ChangeNotifier {
     );
   });
 
-  Future<void> _addRegion(LassoRegion drawn, double shownWidth) =>
-      _refine(drawn.marker, (current) async {
-        final pixels = _pixels!;
-        final band = _drawnOff * pixels.width / shownWidth;
-        final outline = await _renderer.snap(
-          pixels,
-          drawn.lines.single,
-          band: band.clamp(_minBand, _maxBand),
-        );
-        final mode = current.selection.baseMode(drawn.mode);
-        final step = CutoutStep(
-          selection: current.selection.addRegion(LassoRegion.of(mode, outline)),
-          mask: current.mask,
-        );
-        return (
-          step: step,
-          object: await _cut(step.mask, step.selection),
-          notice: const CutoutNotice.notFound(),
-        );
-      });
+  Future<void> _addRegion(
+    LassoRegion drawn,
+    double shownWidth, {
+    required bool byFinger,
+  }) => _refine(drawn.marker, (current) async {
+    final pixels = _pixels!;
+    final loop = drawn.lines.single;
+    final scale = pixels.width / shownWidth;
+    final lines = byFinger
+        ? await _renderer.refine(pixels, loop, reach: _fingerOff * scale)
+        : [
+            await _renderer.snap(
+              pixels,
+              loop,
+              band: (_drawnOff * scale).clamp(_minBand, _maxBand),
+            ),
+          ];
+    final mode = current.selection.baseMode(drawn.mode);
+    final step = CutoutStep(
+      selection: current.selection.addRegion(LassoRegion.outlined(mode, lines)),
+      mask: current.mask,
+    );
+    return (
+      step: step,
+      object: await _cut(step.mask, step.selection),
+      notice: const CutoutNotice.notFound(),
+    );
+  });
 
   /// Runs [work] on the current step, with a spinner at [at]. Its step is added
   /// if it comes with an object; otherwise its notice is shown.

@@ -103,6 +103,65 @@ void main() {
     });
   });
 
+  group('refine', () {
+    /// Round the right half, well over the change of colour on its left.
+    const loop = [
+      ui.Offset(0.4, 0.1),
+      ui.Offset(0.9, 0.1),
+      ui.Offset(0.9, 0.9),
+      ui.Offset(0.4, 0.9),
+    ];
+
+    test('(q) the part ends where the colour does', () async {
+      final pixels = await renderer.readPixels(await halvesImage(200, 100));
+      final lines = await renderer.refine(pixels, loop, reach: 24);
+      final points = lines.expand((l) => l).toList();
+      final left = points.map((p) => p.dx).reduce(math.min);
+      expect(left * 200, closeTo(100, 1.5));
+      for (final p in points) {
+        expect(p.dx, inInclusiveRange(0, 1));
+        expect(p.dy, inInclusiveRange(0, 1));
+      }
+    });
+
+    test('(r) a part of a large picture is put where it was', () async {
+      final pixels = await renderer.readPixels(await halvesImage(2000, 1000));
+      final lines = await renderer.refine(pixels, const [
+        ui.Offset(0.495, 0.7),
+        ui.Offset(0.55, 0.7),
+        ui.Offset(0.55, 0.8),
+        ui.Offset(0.495, 0.8),
+      ], reach: 20);
+      final points = lines.expand((l) => l).toList();
+      expect(points.map((p) => p.dx).reduce(math.min), closeTo(0.5, 0.001));
+      final ys = points.map((p) => p.dy);
+      expect(ys.reduce(math.min), closeTo(0.7, 0.021));
+      expect(ys.reduce(math.max), closeTo(0.8, 0.021));
+    });
+
+    test('(t) a large picture is looked at smaller', () async {
+      final pixels = await renderer.readPixels(await halvesImage(2000, 1000));
+      final lines = await renderer.refine(pixels, loop, reach: 240);
+      final points = lines.expand((l) => l).toList();
+      expect(points.map((p) => p.dx).reduce(math.min), closeTo(0.5, 0.002));
+      expect(points.map((p) => p.dx).reduce(math.max), closeTo(0.9, 0.121));
+      final ys = points.map((p) => p.dy);
+      expect(ys.reduce(math.min), lessThan(0.35));
+      expect(ys.reduce(math.max), greaterThan(0.65));
+    });
+
+    test('(s) with nothing to tell apart it stays as drawn', () async {
+      final pixels = await renderer.readPixels(await halvesImage(200, 100));
+      const all = [
+        ui.Offset(0, 0),
+        ui.Offset(1, 0),
+        ui.Offset(1, 1),
+        ui.Offset(0, 1),
+      ];
+      expect(await renderer.refine(pixels, all, reach: 24), [all]);
+    });
+  });
+
   group('cut', () {
     // The left half is the object; the picture is twice the mask's size.
     ConfidenceMask leftHalf() => ConfidenceMask(
