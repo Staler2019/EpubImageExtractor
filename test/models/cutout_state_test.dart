@@ -71,6 +71,52 @@ void main() {
     expect(identical(s.undo(), s), isTrue);
   });
 
+  test('(j) redo goes back to what undo left, step by step', () {
+    var s = CutoutState.lifted(step(60)).push(step(50)).push(step(40));
+    expect(s.canRedo, isFalse);
+    expect(identical(s.redo(), s), isTrue);
+    final last = s.current;
+    s = s.undo().undo();
+    expect(area(s), closeTo(60, 1e-9));
+    expect(s.canRedo, isTrue);
+    s = s.redo();
+    expect(area(s), closeTo(50, 1e-9));
+    s = s.redo();
+    expect(s.current, same(last));
+    expect(s.canRedo, isFalse);
+    expect(s.canUndo, isTrue);
+  });
+
+  test('(k) a new step ends redo, a failed one does not', () {
+    final s = CutoutState.lifted(step(60)).push(step(50)).undo();
+    final busy = s.copyWith(busy: true);
+    expect(busy.canRedo, isFalse, reason: 'a step is computed');
+    final failed = busy.copyWith(
+      busy: false,
+      notice: const CutoutNotice.notFound(),
+    );
+    expect(failed.canRedo, isTrue);
+    expect(area(failed.redo()), closeTo(50, 1e-9));
+    expect(failed.push(step(30)).canRedo, isFalse);
+  });
+
+  test('(l) all ten undone steps can be redone', () {
+    var s = CutoutState.lifted(step(1));
+    for (var i = 2; i <= 15; i++) {
+      s = s.push(step(i.toDouble()));
+    }
+    while (s.canUndo) {
+      s = s.undo();
+    }
+    var redone = 0;
+    while (s.canRedo) {
+      s = s.redo();
+      redone++;
+    }
+    expect(redone, 10);
+    expect(area(s), closeTo(15, 1e-9));
+  });
+
   test('(g) busy and notice are set without losing the steps', () {
     final s = CutoutState.lifted(step(60)).push(step(50));
     final busy = s.copyWith(busy: true);

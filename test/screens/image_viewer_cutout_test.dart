@@ -135,6 +135,8 @@ bool isLifted(WidgetTester t) =>
     panel.evaluate().isNotEmpty && enabled(t, saveButton);
 IconButton undoButton(WidgetTester t) =>
     t.widget<IconButton>(inPanel(find.widgetWithIcon(IconButton, Icons.undo)));
+IconButton redoButton(WidgetTester t) =>
+    t.widget<IconButton>(inPanel(find.widgetWithIcon(IconButton, Icons.redo)));
 
 Matrix4 pageTransform(WidgetTester tester) => tester
     .widget<Transform>(find.byKey(const Key('viewer-current-transform')))
@@ -540,7 +542,9 @@ void main() {
       expect(isLifted(tester), isTrue);
     });
 
-    testWidgets('(j) Area recuts and Undo goes back', (tester) async {
+    testWidgets('(j) Area recuts, Undo goes back and Redo forth', (
+      tester,
+    ) async {
       await openViewer(tester);
       await lift(tester);
       expect(undoButton(tester).onPressed, isNull);
@@ -553,10 +557,17 @@ void main() {
       await until(tester, () => undoButton(tester).onPressed != null);
       expect(area(), lessThan(before.$1));
       expect(box(), isNot(before.$2));
+      final after = (area(), box());
+      expect(redoButton(tester).onPressed, isNull);
 
       await tester.tap(inPanel(find.byTooltip('Undo')));
       await until(tester, () => box() == before.$2);
       expect(area(), before.$1);
+
+      await tester.tap(inPanel(find.byTooltip('Redo')));
+      await until(tester, () => box() == after.$2);
+      expect(area(), after.$1);
+      expect(redoButton(tester).onPressed, isNull);
     });
 
     testWidgets('(k) Close puts the object down; the next press starts over', (

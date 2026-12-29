@@ -12,7 +12,7 @@ import 'cutout_renderer.dart';
 import 'segmentation_engine.dart';
 
 /// Runs the cutout of one viewer: the long press that lifts an object, the
-/// points and the area that refine it, undo, and the finished PNG.
+/// points and the area that refine it, undo and redo, and the finished PNG.
 class CutoutController extends ChangeNotifier {
   CutoutController({
     required SegmentationEngine engine,
@@ -238,10 +238,19 @@ class CutoutController extends ChangeNotifier {
 
   /// Takes back the last step.
   Future<void> undo() async {
-    if (!_state.canUndo || _dragged != null) return;
+    if (_state.canUndo) await _moveTo(_state.undo());
+  }
+
+  /// Brings back the step taken back last.
+  Future<void> redo() async {
+    if (_state.canRedo) await _moveTo(_state.redo());
+  }
+
+  /// Shows the current step of [target], one that was on screen before.
+  Future<void> _moveTo(CutoutState target) async {
+    if (_dragged != null) return;
     final run = ++_run;
-    final before = _state.undo();
-    final step = before.current!;
+    final step = target.current!;
     _set(_state.copyWith(busy: true));
     try {
       final object = await _cut(step.mask, step.selection);
@@ -249,7 +258,7 @@ class CutoutController extends ChangeNotifier {
         object?.dispose();
         return;
       }
-      _replaceObject(object ?? _object!, before);
+      _replaceObject(object ?? _object!, target);
     } catch (e) {
       if (run != _run) return;
       _set(_state.copyWith(busy: false, notice: _failed(_reason(e))));

@@ -860,6 +860,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
               onAreaEnd: _cutout.endArea,
               onAbout: _hasAbout ? _openAbout : null,
               onUndo: state.canUndo ? _cutout.undo : null,
+              onRedo: state.canRedo ? _cutout.redo : null,
               onClose: _cutout.close,
               onSave: state.busy || _savingCutout ? null : _saveCutout,
             ),

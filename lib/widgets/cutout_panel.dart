@@ -13,6 +13,7 @@ class CutoutPanel extends StatelessWidget {
     required this.onArea,
     required this.onAreaEnd,
     required this.onUndo,
+    required this.onRedo,
     required this.onClose,
     required this.onSave,
     this.onAbout,
@@ -35,6 +36,9 @@ class CutoutPanel extends StatelessWidget {
 
   /// Null while there is nothing to take back.
   final VoidCallback? onUndo;
+
+  /// Null while there is nothing to bring back.
+  final VoidCallback? onRedo;
 
   final VoidCallback onClose;
 
@@ -85,8 +89,8 @@ class CutoutPanel extends StatelessWidget {
         const SizedBox(width: 24),
         Expanded(child: _areaRow(cs)),
         const SizedBox(width: 24),
-        ..._about(cs),
         _undo(cs),
+        _redo(cs),
       ],
     ),
   );
@@ -99,8 +103,8 @@ class CutoutPanel extends StatelessWidget {
           Expanded(
             child: Align(alignment: Alignment.centerLeft, child: _modes()),
           ),
-          ..._about(cs),
           _undo(cs),
+          _redo(cs),
         ],
       ),
     ),
@@ -185,6 +189,14 @@ class CutoutPanel extends StatelessWidget {
     onPressed: analysing ? null : onUndo,
   );
 
+  Widget _redo(ColorScheme cs) => IconButton(
+    color: cs.onSurface,
+    visualDensity: VisualDensity.standard,
+    icon: const Icon(Icons.redo),
+    tooltip: 'Redo',
+    onPressed: analysing ? null : onRedo,
+  );
+
   Widget _actions(ColorScheme cs) => SizedBox(
     height: 80,
     child: Padding(
@@ -197,6 +209,7 @@ class CutoutPanel extends StatelessWidget {
             tooltip: 'Close',
             onPressed: onClose,
           ),
+          ..._about(cs),
           const Spacer(),
           FilledButton.icon(
             icon: const Icon(Icons.save_alt, size: 18),

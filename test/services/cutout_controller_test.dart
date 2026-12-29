@@ -579,6 +579,65 @@ void main() {
     expect(c.state.current!.selection.points, [left]);
   });
 
+  group('redo', () {
+    test('(M) brings the undone tap back, without the engine', () async {
+      await lift();
+      await c.tap(right);
+      final step = c.state.current;
+      final bounds = c.object!.bounds;
+      await c.undo();
+      expect(c.object!.bounds, isNot(bounds));
+      await c.redo();
+      expect(c.state.current, same(step));
+      expect(c.object!.bounds, bounds);
+      expect(c.state.canRedo, isFalse);
+      expect(engine.asked, hasLength(2));
+    });
+
+    test('(N) a new tap ends it; one that finds nothing does not', () async {
+      await lift();
+      await c.tap(right);
+      await c.undo();
+      engine.answer = (_) => null;
+      await c.tap(low);
+      expect(c.state.notice, isNotNull);
+      expect(c.state.canRedo, isTrue);
+      engine.answer = null;
+      await c.tap(low);
+      expect(c.state.canRedo, isFalse);
+      await c.redo();
+      expect(c.state.current!.selection.points, [left, low]);
+    });
+
+    test('(O) none while the slider is held', () async {
+      await lift();
+      await c.tap(right);
+      await c.undo();
+      await c.dragArea(40);
+      await c.redo();
+      expect(c.state.steps, hasLength(1));
+      await c.endArea(40);
+      expect(c.state.steps, hasLength(2));
+      expect(c.state.canRedo, isFalse);
+    });
+
+    test('(P) one that fails says so and can be tried again', () async {
+      final renderer = GatedRenderer();
+      c = CutoutController(engine: engine, renderer: renderer);
+      await c.checkSupport();
+      await lift();
+      await c.tap(right);
+      await c.undo();
+      renderer.error = StateError('broken');
+      await c.redo();
+      expect(c.state.steps, hasLength(1));
+      expect(c.state.notice!.isError, isTrue);
+      renderer.error = null;
+      await c.redo();
+      expect(c.state.steps, hasLength(2));
+    });
+  });
+
   test('(q) close lets go of everything', () async {
     await lift();
     c.close();
