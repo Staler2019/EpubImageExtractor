@@ -7,3 +7,4 @@ One line per round, newest last. See [../decision-records.md](../decision-record
 - 2026-12-28 — [feat/gallery-redesign](2026-12-28-feat-gallery-redesign.md) — 圖庫改方格與下方操作列；全螢幕看圖與縮圖列；平板分割檢視（收合、直向改手機版、點照片收起上下列、縮圖飛行）；圖庫雙指縮放 3/4/7、4/5/9、5/7/12 並記住檔位，以左上角為中心
 - 2026-12-28 — [feat/object-cutout](2026-12-28-feat-object-cutout.md) — 圖片檢視器長按摳出物件，可加選、排除、調整範圍、復原並存成透明 PNG；macOS 27 以 Vision 在本機執行，其他平台暫無反應；CI 與 release 升到 Flutter 3.47.7
 - 2026-12-29 — [feat/object-cutout-android](2026-12-29-feat-object-cutout-android.md) — Android 9 以上可長按摳圖（MediaPipe，獨立程序，GPU 逾時改 CPU）；第一次先徵求同意、可撤回；首頁 About cutout、授權頁、PRIVACY.md；發行檔只含 arm64 並檢查內容
+- 2026-12-29 — [fix/cutout-taps](2026-12-29-fix-cutout-taps.md) — 摳圖加點修正：圖片邊緣點得到、Android 上限 32 改 256、macOS 引擎最多 13 點、計算中的點擊排隊並轉圈、沒選進來會說明；手指兩側排除後背景仍會回來，移到套索那輪
