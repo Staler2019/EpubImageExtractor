@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show Rect;
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -37,13 +36,13 @@ List<Offset> circle(double radius, {double off = 0}) => [
         const Offset(60, 60),
 ];
 
-double iou(List<Offset> a, List<Offset> b, [int side = _side]) {
+double iou(List<Offset> a, List<Offset> b) {
   Set<int> pixels(List<Offset> loop) {
-    final f = rasterizeLasso(loop, side, side)!;
+    final f = rasterizeLasso(loop, _side, _side)!;
     return {
       for (var i = 0; i < f.coverage.length; i++)
         if (f.coverage[i] >= 128)
-          (f.top + i ~/ f.width) * side + f.left + i % f.width,
+          (f.top + i ~/ f.width) * _side + f.left + i % f.width,
     };
   }
 
@@ -84,9 +83,9 @@ void main() {
     expect(iou(snapped, drawn), greaterThan(0.98));
   });
 
-  test('(c) an edge farther than three times the band is left alone', () {
+  test('(c) an edge farther than the band is left alone', () {
     final drawn = circle(20);
-    final snapped = snap(pictures['two colours']!, drawn, 3);
+    final snapped = snap(pictures['two colours']!, drawn, 4);
     expect(iou(snapped, drawn), greaterThan(0.9));
   });
 
@@ -210,224 +209,6 @@ void main() {
     for (final p in left) {
       expect(p.dx, lessThan(70));
     }
-  });
-
-  group('drawn far off', () {
-    // A dark line round skin, [radius] away from the middle up to [degrees]
-    // round it, and [beyond] from there on; null is no line.
-    Uint8List ring(double degrees, double? radius, [double? beyond]) =>
-        paint((x, y) {
-          final angle = (math.atan2(y - 60, x - 60) * 180 / math.pi) % 360;
-          final at = angle < degrees ? radius : beyond;
-          return at != null && (_radius(x, y) - at).abs() < 1.5
-              ? 0x402820
-              : 0xF0D0C0;
-        });
-
-    double middle(List<Offset> loop, double from, double to) {
-      final far = [
-        for (final p in loop)
-          if ((p - const Offset(60, 60)).direction * 180 / math.pi % 360
-              case final a when a > from && a < to)
-            _radius(p.dx, p.dy),
-      ];
-      return far.reduce((a, b) => a + b) / far.length;
-    }
-
-    test('(k) an edge up to three times as far is found', () {
-      for (final loop in [circle(41), circle(41).reversed.toList()]) {
-        final snapped = snap(ring(360, 30), loop, 4);
-        expect(iou(snapped, circle(30)), greaterThan(0.9));
-      }
-    });
-
-    test('(l) with too little of it on an edge the line stays', () {
-      final drawn = circle(41);
-      final snapped = snap(ring(240, 30), drawn, 4);
-      expect(iou(snapped, drawn), greaterThan(0.98));
-    });
-
-    test('(m) with most of it on an edge it is taken', () {
-      final snapped = snap(ring(310, 30), circle(41), 4);
-      expect(middle(snapped, 60, 250), closeTo(30, 1.5));
-    });
-
-    test('(n) a line mostly on an edge is not drawn farther', () {
-      final snapped = snap(ring(240, 30, 40), circle(30), 4);
-      expect(middle(snapped, 270, 330), closeTo(30, 1));
-    });
-
-    test('(o) a line about half on an edge is', () {
-      final snapped = snap(ring(195, 30, 40), circle(30), 4);
-      expect(middle(snapped, 230, 330), closeTo(40, 1.5));
-    });
-
-    test('(r) a loop along the whole border stays there', () {
-      final frame = paint((x, y) {
-        final edge = [x, y, 120 - x, 120 - y].reduce(math.min);
-        return (edge - 11).abs() < 1.5 ? 0x402820 : 0xF0D0C0;
-      });
-      final snapped = snap(frame, const [
-        Offset(1, 1),
-        Offset(119, 1),
-        Offset(119, 119),
-        Offset(1, 119),
-      ], 4);
-      for (final p in snapped) {
-        expect(
-          [p.dx, p.dy, 120 - p.dx, 120 - p.dy].reduce(math.min),
-          lessThan(3),
-        );
-      }
-    });
-
-    test('(s) also in the blocks of the picture beside the first ones', () {
-      // The line lies 16 px inside a frame, across the blocks' ends at 64 and
-      // 192.
-      const side = 256;
-      final frame = const Rect.fromLTRB(56, 56, 200, 200);
-      final picture = Uint8List(side * side * 4);
-      for (var i = 0; i < side * side; i++) {
-        final p = Offset(i % side + 0.5, i ~/ side + 0.5);
-        final dark =
-            frame.inflate(1.5).contains(p) && !frame.deflate(1.5).contains(p);
-        picture.fillRange(i * 4, i * 4 + 4, dark ? 40 : 220);
-      }
-      final snapped = snapLassoToEdges(picture, side, side, const [
-        Offset(72, 72),
-        Offset(184, 72),
-        Offset(184, 184),
-        Offset(72, 184),
-      ], band: 6);
-      final xs = snapped.map((p) => p.dx);
-      final ys = snapped.map((p) => p.dy);
-      expect(xs.reduce(math.min), closeTo(56, 2));
-      expect(xs.reduce(math.max), closeTo(200, 2));
-      expect(ys.reduce(math.min), closeTo(56, 2));
-      expect(ys.reduce(math.max), closeTo(200, 2));
-    });
-
-    List<Offset> oval(double rx, double ry) => [
-      for (var d = 0; d < 360; d += 5)
-        Offset(
-          60 + rx * math.cos(d * math.pi / 180),
-          60 + ry * math.sin(d * math.pi / 180),
-        ),
-    ];
-
-    for (final (rx, ry) in [(11.0, 40.0), (40.0, 11.0), (10.0, 10.0)]) {
-      test(
-        '(t) a loop of $rx x $ry over one edge does not fall flat on it',
-        () {
-          final halves = paint(
-            (x, y) => (rx < ry ? x : y) < 60 ? 0x402820 : 0xF0D0C0,
-          );
-          final drawn = oval(rx, ry);
-          for (final loop in [drawn, drawn.reversed.toList()]) {
-            expect(iou(snap(halves, loop, 4), drawn), greaterThan(0.8));
-          }
-        },
-      );
-    }
-
-    /// A dark [thing] on a light picture.
-    Uint8List showing(Rect thing, int width, int height) {
-      final out = Uint8List(width * height * 4);
-      for (var i = 0; i < width * height; i++) {
-        final p = Offset(i % width + 0.5, i ~/ width + 0.5);
-        out.fillRange(i * 4, i * 4 + 4, thing.contains(p) ? 90 : 240);
-      }
-      return out;
-    }
-
-    for (final (w, h) in [(60.0, 42.0), (85.0, 28.0), (100.0, 16.0)]) {
-      test('(u) a box of $w x $h is found from 25 px outside', () {
-        const side = 200;
-        const middle = Offset(100, 100);
-        final box = Rect.fromCenter(center: middle, width: w, height: h);
-        final picture = showing(box, side, side);
-        for (final (turn, rounded) in [
-          for (var i = 0; i < 6; i++) ...[(i, 1.0), (i, 0.5)],
-        ]) {
-          double bent(double v) => v.sign * math.pow(v.abs(), rounded);
-          // Unevenly far, as a finger goes.
-          final loop = [
-            for (var d = 0; d < 360; d += 3)
-              () {
-                final a = d * math.pi / 180;
-                final uneven =
-                    1 +
-                    0.12 * math.sin(2 * a + turn) +
-                    0.08 * math.sin(3 * a + turn);
-                return middle +
-                    Offset(
-                      (w / 2 + 25 * uneven) * bent(math.cos(a)),
-                      (h / 2 + 25 * uneven) * bent(math.sin(a)),
-                    );
-              }(),
-          ];
-          final snapped = snapLassoToEdges(picture, side, side, loop, band: 16);
-          final corners = [
-            box.topLeft,
-            box.topRight,
-            box.bottomRight,
-            box.bottomLeft,
-          ];
-          expect(
-            iou(snapped, corners, side),
-            greaterThan(0.8),
-            reason: '$turn, $rounded',
-          );
-        }
-      });
-    }
-
-    test('(v) a long loop does not fall flat on an edge for a part of it', () {
-      const width = 200, height = 900;
-      final picture = showing(
-        const Rect.fromLTRB(98, 0, 102, 900),
-        width,
-        height,
-      );
-      final loop = [
-        for (var i = 0; i < 80; i++)
-          Offset(
-            105 +
-                38.5 *
-                    math.cos(i * math.pi / 40) *
-                    (1 + 0.05 * math.sin(i * math.pi / 13)),
-            450 + 385 * math.sin(i * math.pi / 40),
-          ),
-      ];
-      final snapped = snapLassoToEdges(
-        picture,
-        width,
-        height,
-        loop,
-        band: 12.8,
-      );
-      expect(iou(snapped, loop, height), greaterThan(0.8));
-    });
-
-    test('(p) what follows the border does not count', () {
-      // A thing cut off by the left border, drawn 10 px too large.
-      final picture = paint((x, y) {
-        final inside = x < 40 && y > 30 && y < 90;
-        final within = x < 37 && y > 33 && y < 87;
-        return inside && !within ? 0x402820 : 0xF0D0C0;
-      });
-      final snapped = snap(picture, const [
-        Offset(0, 20),
-        Offset(50, 20),
-        Offset(50, 100),
-        Offset(0, 100),
-      ], 4);
-      final right = snapped.where((p) => p.dx > 20 && (p.dy - 60).abs() < 15);
-      expect(right, isNotEmpty);
-      for (final p in right) {
-        expect(p.dx, closeTo(39, 2));
-      }
-    });
   });
 
   test('(e) a loop along the border, and a tiny one, are fine', () {

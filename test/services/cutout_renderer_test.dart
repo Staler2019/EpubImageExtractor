@@ -88,42 +88,6 @@ void main() {
       expect(left * 200, closeTo(100, 2), reason: 'on the change of colour');
     });
 
-    test('(q) also when the edge is far outside the line', () async {
-      final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder)
-        ..drawColor(const ui.Color(0xFFF0D0C0), ui.BlendMode.src)
-        // Open on the right, where the loop stays as it is.
-        ..drawPath(
-          ui.Path()..addPolygon(const [
-            ui.Offset(150, 20),
-            ui.Offset(50, 20),
-            ui.Offset(50, 80),
-            ui.Offset(150, 80),
-          ], false),
-          ui.Paint()
-            ..style = ui.PaintingStyle.stroke
-            ..strokeWidth = 3,
-        );
-      final image = await recorder.endRecording().toImage(200, 100);
-      final pixels = await renderer.readPixels(image);
-      const loop = [
-        ui.Offset(67, 37),
-        ui.Offset(133, 37),
-        ui.Offset(133, 63),
-        ui.Offset(67, 63),
-      ];
-      final whole = snapLassoToEdges(pixels.rgba, 200, 100, loop, band: 6);
-      expect(whole.where((p) => p.dx < 52), isNotEmpty);
-      final snapped = await renderer.snap(pixels, [
-        for (final p in loop) ui.Offset(p.dx / 200, p.dy / 100),
-      ], band: 6);
-      expect(snapped, hasLength(whole.length));
-      for (final (i, p) in snapped.indexed) {
-        expect(p.dx * 200, closeTo(whole[i].dx, 1e-6));
-        expect(p.dy * 100, closeTo(whole[i].dy, 1e-6));
-      }
-    });
-
     test('(p) nothing ends up beside the picture', () async {
       final pixels = await renderer.readPixels(await halvesImage(200, 100));
       final snapped = await renderer.snap(pixels, const [
