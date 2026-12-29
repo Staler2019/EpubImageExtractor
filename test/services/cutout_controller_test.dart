@@ -200,6 +200,21 @@ void main() {
       expect(c.state.busy, isFalse);
     });
 
+    test('(D) too many points: says how to go on, not as an error', () async {
+      await lift();
+      final before = c.object;
+      engine.answer = (_) => throw PlatformException(code: 'TOO_MANY_POINTS');
+      await c.tap(right);
+      expect(c.object, same(before));
+      expect(c.state.steps, hasLength(1));
+      expect(c.state.busy, isFalse);
+      expect(
+        c.state.notice!.message,
+        'Too many points. Undo one to add another.',
+      );
+      expect(c.state.notice!.isError, isFalse);
+    });
+
     test('(j) nothing left keeps the lifted object with a notice', () async {
       await lift();
       final before = c.object;

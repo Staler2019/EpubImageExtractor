@@ -9,7 +9,6 @@ import Vision
 final class SegmentationChannel {
   private static let name = "com.staler2019.epud_image_extractor/segmentation"
   private static let maxSide = 2048
-  private static let maxPoints = 32
 
   private let channel: FlutterMethodChannel
 
@@ -57,6 +56,9 @@ final class SegmentationChannel {
               "mask": FlutterStandardTypedData(bytes: Data($0.values)),
             ] as [String: Any]
           }
+        } catch is TooManyPointsError {
+          answer = FlutterError(
+            code: "TOO_MANY_POINTS", message: "Too many points", details: nil)
         } catch {
           answer = FlutterError(
             code: "SEGMENTATION_FAILED", message: error.localizedDescription, details: nil)
@@ -103,7 +105,7 @@ final class SegmentationChannel {
   /// one is included.
   private static func points(from arguments: Any?) -> [SegmentationPoint]? {
     guard let list = (arguments as? [String: Any])?["points"] as? [[String: Any]],
-      (1...maxPoints).contains(list.count)
+      !list.isEmpty
     else { return nil }
     var points: [SegmentationPoint] = []
     for entry in list {
@@ -128,6 +130,9 @@ struct SegmentationPoint: Hashable {
     hypot(x - other.x, y - other.y)
   }
 }
+
+/// Vision takes no more points for one object.
+struct TooManyPointsError: Error {}
 
 /// How sure Vision is of each pixel, 0 to 255.
 struct SegmentationMask {
@@ -271,6 +276,10 @@ actor PictureSegmenter {
     self.picture = picture
   }
 
+  /// Whether Vision takes `points`: the seed and 12 more, measured on macOS 27.
+  /// One more makes it throw `outOfBoundsError`.
+  static func takes(_ points: [SegmentationPoint]) -> Bool { points.count <= 13 }
+
   /// The object at `points`, nil when nothing is there. The first included
   /// point is the press.
   @available(macOS 27.0, *)
@@ -300,7 +309,8 @@ actor PictureSegmenter {
     let looking = lookForPeople()
     guard let object = try await perform([pressed]) else { return nil }
     let people = await looking.value
-    for others in people.exclusions(from: object, pressed: pressed) {
+    for others in people.exclusions(from: object, pressed: pressed)
+    where Self.takes([pressed] + others) {
       guard let alone = try await perform([pressed] + others) else { continue }
       if alone.keeps(pressed), alone.keptCount * 12 > object.keptCount,
         !others.contains(where: alone.keeps)
@@ -346,6 +356,7 @@ actor PictureSegmenter {
 
   @available(macOS 27.0, *)
   private func perform(_ points: [SegmentationPoint]) async throws -> SegmentationMask? {
+    guard Self.takes(points) else { throw TooManyPointsError() }
     let included = points.filter(\.include)
     let excluded = points.filter { !$0.include }
     let request = GenerateIterativeSegmentationRequest(seedPoint: Self.place(included[0]))

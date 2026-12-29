@@ -20,6 +20,9 @@ class CutoutNotice {
   const CutoutNotice.notFound()
     : message = 'No object found here',
       isError = false;
+  const CutoutNotice.tooManyPoints()
+    : message = 'Too many points. Undo one to add another.',
+      isError = false;
   const CutoutNotice.error(this.message) : isError = true;
 
   final String message;

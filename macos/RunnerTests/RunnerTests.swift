@@ -98,3 +98,13 @@ class PeopleOnPictureTests: XCTestCase {
     XCTAssertEqual(found.exclusions(from: mask(left, edge), pressed: press(0.2, 0.3)), [])
   }
 }
+
+/// How many points Vision takes.
+class PointLimitTests: XCTestCase {
+  func testThePressAndTwelveMoreFit() {
+    let point = SegmentationPoint(x: 0.5, y: 0.5, include: true)
+
+    XCTAssertTrue(PictureSegmenter.takes([SegmentationPoint](repeating: point, count: 13)))
+    XCTAssertFalse(PictureSegmenter.takes([SegmentationPoint](repeating: point, count: 14)))
+  }
+}

@@ -30,20 +30,23 @@ data class SegmentationPoint(val x: Float, val y: Float, val include: Boolean) {
     }
 }
 
-/** What the Dart side may ask for; the same on macOS. */
+/** What the Dart side may ask for. */
 object SegmentationLimits {
     private const val MAX_SIDE = 2048
-    private const val MAX_POINTS = 32
+
+    /** The model took 512 without getting slower; this only bounds a request. */
+    private const val MAX_POINTS = 256
 
     fun isPicture(width: Int, height: Int, bytes: Long): Boolean =
         width in 1..MAX_SIDE && height in 1..MAX_SIDE && bytes == width * height * 4L
 
     /** Whether each point lies on the picture and one is included. */
     fun arePoints(points: List<SegmentationPoint>): Boolean =
-        points.size <= MAX_POINTS &&
-            // `in` is false for NaN and the infinities.
-            points.all { it.x in 0f..1f && it.y in 0f..1f } &&
-            points.any { it.include }
+        // `in` is false for NaN and the infinities.
+        points.all { it.x in 0f..1f && it.y in 0f..1f } && points.any { it.include }
+
+    /** Whether there are not too many [points] for one request. */
+    fun fit(points: List<SegmentationPoint>): Boolean = points.size <= MAX_POINTS
 }
 
 /** Names a picture: the session it belongs to, and which one of that session. */

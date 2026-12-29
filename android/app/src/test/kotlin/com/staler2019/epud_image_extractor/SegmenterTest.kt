@@ -161,8 +161,7 @@ class SegmenterTest {
         fun at(x: Float, y: Float) = listOf(SegmentationPoint(x, y, true))
 
         assertTrue(SegmentationLimits.arePoints(at(0f, 1f)))
-        assertTrue(SegmentationLimits.arePoints(List(32) { hair }))
-        assertFalse(SegmentationLimits.arePoints(List(33) { hair }))
+        assertTrue(SegmentationLimits.arePoints(List(257) { hair }))
         assertFalse(SegmentationLimits.arePoints(emptyList()))
         assertFalse(SegmentationLimits.arePoints(listOf(desk)))
         assertTrue(SegmentationLimits.arePoints(listOf(desk, hair)))
@@ -170,6 +169,12 @@ class SegmenterTest {
             assertFalse(SegmentationLimits.arePoints(at(bad, 0f)))
             assertFalse(SegmentationLimits.arePoints(at(0f, bad)))
         }
+    }
+
+    @Test
+    fun `256 points fit and one more does not`() {
+        assertTrue(SegmentationLimits.fit(List(256) { hair }))
+        assertFalse(SegmentationLimits.fit(List(257) { hair }))
     }
 
     @Test
