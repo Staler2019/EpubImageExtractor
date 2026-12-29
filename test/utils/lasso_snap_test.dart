@@ -120,6 +120,97 @@ void main() {
     }
   });
 
+  test('(h) edges are as sure as the measured prototype says', () {
+    const w = 24, h = 16;
+    final picture = Uint8List(w * h * 4);
+    for (var y = 0, p = 0; y < h; y++) {
+      for (var x = 0; x < w; x++, p += 4) {
+        final dark = x >= 9 && x < 15;
+        picture[p] = dark ? 110 : 150 + x * 2;
+        picture[p + 1] = dark ? 90 : 120 + y * 3;
+        picture[p + 2] = dark ? 80 : 100 + x * y % 7;
+        picture[p + 3] = 255;
+      }
+    }
+    final edges = lassoEdges(picture, w, h);
+    // From OpenCV, which the prototype was made with; it rounds Lab a little.
+    const expected = {
+      (0, 0): 0.1500,
+      (23, 15): 0.0000,
+      (3, 8): 0.1277,
+      (8, 8): 0.5270,
+      (11, 2): 0.7333,
+      (12, 8): 0.8500,
+      (14, 13): 1.0000,
+      (16, 5): 0.2881,
+      (20, 0): 0.1167,
+      (6, 11): 0.1443,
+    };
+    for (final MapEntry(key: (x, y), :value) in expected.entries) {
+      expect(edges[y * w + x], closeTo(value, 0.005), reason: '($x, $y)');
+    }
+  });
+
+  test('(i) it does not matter where on the picture the loop lies', () {
+    const side = 400;
+    List<Offset> at(int dx, int dy) {
+      final random = math.Random(3);
+      final picture = Uint8List(side * side * 4)
+        ..fillRange(0, side * side * 4, 200);
+      for (var y = 0; y < 200; y++) {
+        for (var x = 0; x < 200; x++) {
+          final p = ((y + dy) * side + x + dx) * 4;
+          for (var c = 0; c < 3; c++) {
+            picture[p + c] = random.nextInt(4) == 0 ? 60 : 200;
+          }
+        }
+      }
+      final by = Offset(dx.toDouble(), dy.toDouble());
+      final loop = [
+        for (var d = 0; d < 360; d += 5)
+          Offset.fromDirection(d * math.pi / 180, 70) +
+              const Offset(100, 100) +
+              by,
+      ];
+      return [
+        for (final p in snapLassoToEdges(picture, side, side, loop, band: 6))
+          p - by,
+      ];
+    }
+
+    final here = at(10, 10);
+    for (var d = 14; d < 200; d += 3) {
+      final (dx, dy) = (d, 214 - d);
+      final there = at(dx, dy);
+      expect(there, hasLength(here.length));
+      for (final (i, p) in there.indexed) {
+        expect((p - here[i]).distance, lessThan(1e-6), reason: '$dx, $dy: $i');
+      }
+    }
+  });
+
+  test('(j) a line is seen whole, though the search ends on it', () {
+    // The band ends at 64, where the picture is cut into blocks; the grey line
+    // is only a line together with what lies left of there.
+    const side = 200;
+    final picture = Uint8List(side * side * 4);
+    for (var i = 0; i < side * side; i++) {
+      final x = i % side;
+      picture.fillRange(i * 4, i * 4 + 4, x >= 64 && x < 70 ? 150 : 200);
+    }
+    final snapped = snapLassoToEdges(picture, side, side, const [
+      Offset(71.5, 60),
+      Offset(150, 60),
+      Offset(150, 140),
+      Offset(71.5, 140),
+    ], band: 6);
+    final left = snapped.where((p) => p.dx < 80 && (p.dy - 100).abs() < 20);
+    expect(left, isNotEmpty);
+    for (final p in left) {
+      expect(p.dx, lessThan(70));
+    }
+  });
+
   test('(e) a loop along the border, and a tiny one, are fine', () {
     final picture = pictures['two colours']!;
     const s = _side * 1.0;

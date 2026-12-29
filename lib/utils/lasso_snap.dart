@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Offset;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 /// Pixels around a loop, beyond the band searched, that its edges depend on.
 const int lassoSnapMargin = 9;
 
@@ -20,7 +22,7 @@ List<Offset> snapLassoToEdges(
 }) {
   final line = _resample(loop);
   final normals = _normals(line);
-  final edges = _edges(rgba, width, height);
+  final edges = _edgesNear(line, band, rgba, width, height);
 
   const step = 0.5;
   final reach = (band / step).floor();
@@ -133,9 +135,69 @@ double _sample(Float32List values, int width, int height, Offset p) {
   return top + (low - top) * (y - y0);
 }
 
+/// [lassoEdges] for the pixels up to [band] from [line], and 0 elsewhere: the
+/// picture is worked on in blocks, and those the line does not come near are
+/// left out.
+Float32List _edgesNear(
+  List<Offset> line,
+  double band,
+  Uint8List rgba,
+  int width,
+  int height,
+) {
+  const block = 64;
+  final columns = (width + block - 1) ~/ block;
+  final rows = (height + block - 1) ~/ block;
+  final near = Uint8List(columns * rows);
+  int blockAt(double v, int count) =>
+      (v / block).floor().clamp(0, count - 1).toInt();
+  // One more, for the pixels a place in between is read from.
+  final reach = band + 1;
+  for (final p in line) {
+    final right = blockAt(p.dx + reach, columns);
+    final low = blockAt(p.dy + reach, rows);
+    for (var y = blockAt(p.dy - reach, rows); y <= low; y++) {
+      for (var x = blockAt(p.dx - reach, columns); x <= right; x++) {
+        near[y * columns + x] = 1;
+      }
+    }
+  }
+
+  final out = Float32List(width * height);
+  for (var by = 0; by < rows; by++) {
+    final top = by * block;
+    final bottom = math.min(height, top + block);
+    final partTop = math.max(0, top - lassoSnapMargin);
+    final partHeight = math.min(height, bottom + lassoSnapMargin) - partTop;
+    for (var bx = 0; bx < columns; bx++) {
+      if (near[by * columns + bx] == 0) continue;
+      final left = bx * block;
+      while (bx + 1 < columns && near[by * columns + bx + 1] != 0) {
+        bx++;
+      }
+      final right = math.min(width, (bx + 1) * block);
+      final partLeft = math.max(0, left - lassoSnapMargin);
+      final partWidth = math.min(width, right + lassoSnapMargin) - partLeft;
+      final part = Uint8List(partWidth * partHeight * 4);
+      for (var y = 0; y < partHeight; y++) {
+        final row = y * partWidth * 4;
+        final from = ((partTop + y) * width + partLeft) * 4;
+        part.setRange(row, row + partWidth * 4, rgba, from);
+      }
+      final edges = lassoEdges(part, partWidth, partHeight);
+      for (var y = top; y < bottom; y++) {
+        final from = (y - partTop) * partWidth + left - partLeft;
+        out.setRange(y * width + left, y * width + right, edges, from);
+      }
+    }
+  }
+  return out;
+}
+
 /// How surely each pixel is on an edge, 0 to 1: a dark line at most 8 px wide,
 /// or, for less, a change of colour.
-Float32List _edges(Uint8List rgba, int width, int height) {
+@visibleForTesting
+Float32List lassoEdges(Uint8List rgba, int width, int height) {
   final n = width * height;
   final gray = Uint8List(n);
   final l = Float32List(n);
@@ -155,12 +217,7 @@ Float32List _edges(Uint8List rgba, int width, int height) {
     a[i] = 500 * (x - y);
     b[i] = 200 * (y - z);
   }
-  final closed = _slide(
-    _slide(gray, width, height, math.max),
-    width,
-    height,
-    math.min,
-  );
+  final closed = _closed(gray, width, height);
   final change = Float32List(n);
   for (final channel in [l, a, b]) {
     _addGradient(change, _blur(channel, width, height), width, height);
@@ -181,39 +238,62 @@ final Float64List _linear = Float64List.fromList([
         : math.pow((v / 255 + 0.055) / 1.055, 2.4).toDouble(),
 ]);
 
-double _labCurve(double t) =>
-    t > 0.008856 ? math.pow(t, 1 / 3).toDouble() : 7.787 * t + 16 / 116;
+const _labSteps = 4096;
 
-/// The [pick] of the 9 x 9 pixels around each one.
-Uint8List _slide(
-  Uint8List values,
-  int width,
-  int height,
-  int Function(int, int) pick,
-) {
+/// The CIE Lab curve from 0 to 1, in [_labSteps] steps.
+final Float64List _labTable = Float64List.fromList([
+  for (var i = 0; i <= _labSteps + 1; i++)
+    i / _labSteps > 0.008856
+        ? math.pow(i / _labSteps, 1 / 3).toDouble()
+        : 7.787 * i / _labSteps + 16 / 116,
+]);
+
+double _labCurve(double t) {
+  final at = (t < 1 ? t : 1.0) * _labSteps;
+  final i = at.toInt();
+  final low = _labTable[i];
+  return low + (_labTable[i + 1] - low) * (at - i);
+}
+
+/// The dark lines of [gray] painted over: the brightest of the 9 x 9 pixels
+/// around each one, then the darkest of those.
+Uint8List _closed(Uint8List gray, int width, int height) {
+  final bright = _brightest(gray, width, height);
+  for (var i = 0; i < bright.length; i++) {
+    bright[i] = 255 - bright[i];
+  }
+  final closed = _brightest(bright, width, height);
+  for (var i = 0; i < closed.length; i++) {
+    closed[i] = 255 - closed[i];
+  }
+  return closed;
+}
+
+/// The brightest of the 9 x 9 pixels around each one, first along the rows and
+/// then along the columns.
+Uint8List _brightest(Uint8List values, int width, int height) {
   const reach = 4;
   final rows = Uint8List(values.length);
-  for (var y = 0; y < height; y++) {
-    final row = y * width;
-    for (var x = 0; x < width; x++) {
-      var v = values[row + x];
-      final end = math.min(width - 1, x + reach);
-      for (var j = math.max(0, x - reach); j <= end; j++) {
-        v = pick(v, values[row + j]);
+  final out = Uint8List(values.length);
+  for (var d = -reach; d <= reach; d++) {
+    final from = math.max(0, -d);
+    final to = math.min(width, width - d);
+    for (var row = 0; row < values.length; row += width) {
+      for (var i = row + from; i < row + to; i++) {
+        final v = values[i + d];
+        if (v > rows[i]) rows[i] = v;
       }
-      rows[row + x] = v;
     }
   }
-  final out = Uint8List(values.length);
   for (var y = 0; y < height; y++) {
-    final from = math.max(0, y - reach);
+    final row = y * width;
     final end = math.min(height - 1, y + reach);
-    for (var x = 0; x < width; x++) {
-      var v = rows[y * width + x];
-      for (var j = from; j <= end; j++) {
-        v = pick(v, rows[j * width + x]);
+    for (var j = math.max(0, y - reach); j <= end; j++) {
+      final shift = (j - y) * width;
+      for (var i = row; i < row + width; i++) {
+        final v = rows[i + shift];
+        if (v > out[i]) out[i] = v;
       }
-      out[y * width + x] = v;
     }
   }
   return out;
@@ -258,13 +338,15 @@ Float32List _blur(Float32List values, int width, int height) {
 
 /// Adds the squared Sobel gradient of [v] to [sum].
 void _addGradient(Float32List sum, Float32List v, int width, int height) {
+  // The border mirrors: beside the first pixel lies the second.
+  final near = math.min(1, width - 1);
   for (var y = 0; y < height; y++) {
     final up = _mirror(y - 1, height) * width;
     final row = y * width;
     final down = _mirror(y + 1, height) * width;
     for (var x = 0; x < width; x++) {
-      final l = _mirror(x - 1, width);
-      final r = _mirror(x + 1, width);
+      final l = x > 0 ? x - 1 : near;
+      final r = x < width - 1 ? x + 1 : width - 1 - near;
       final dx =
           v[up + r] -
           v[up + l] +
