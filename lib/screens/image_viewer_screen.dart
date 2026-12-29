@@ -158,6 +158,9 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   // cutout: the long press is timed from the raw pointers too, for the same
   // reason as the tap
   static const double _minCutoutSide = 128;
+
+  /// How far beside the picture a tap still means its edge: about a fingertip.
+  static const double _tapSlack = 24;
   late final CutoutController _cutout;
   Timer? _press;
   PointMode _tapMode = PointMode.include;
@@ -467,7 +470,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   void _addCutoutPoint(Offset at) {
     final picture = _cutout.picture!;
     final size = Size(picture.width.toDouble(), picture.height.toDouble());
-    final p = normalisedImagePoint(at, _pictureRect(size));
+    final p = normalisedImagePoint(at, _pictureRect(size), slack: _tapSlack);
     if (p == null) return;
     unawaited(_cutout.tap(SelectionPoint.of(_tapMode, p.x, p.y)));
   }
@@ -570,7 +573,10 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       scale: _scale,
       multiTouched: _session.multiTouched,
     );
-    if (_mode == GestureMode.ignore || _mode == GestureMode.zoom) {
+    // Objects reach the picture's edge, so a cutout takes taps there too; a
+    // Back swipe is cancelled by the system or moves too far to be one.
+    if (_mode == GestureMode.zoom ||
+        _mode == GestureMode.ignore && !_cutout.state.isActive) {
       _spoilTap();
     }
     // A lifted object can be zoomed and panned, but not swiped away.

@@ -6,8 +6,8 @@ import '../models/cutout_selection.dart';
 import '../services/cutout_renderer.dart';
 import '../utils/hero_rect.dart';
 
-/// Lies over a contain-fitted [picture] in the viewer: a spinner while the
-/// object is looked for, then the object lifted out of the dimmed picture.
+/// Lies over a contain-fitted [picture] in the viewer: the object lifted out of
+/// the dimmed picture, and a spinner at the point being worked on.
 class CutoutLayer extends StatelessWidget {
   const CutoutLayer({
     super.key,
@@ -24,7 +24,7 @@ class CutoutLayer extends StatelessWidget {
   /// spinner keep their size on screen.
   final double scale;
 
-  /// Where the spinner turns, while analysing.
+  /// Where the spinner turns, while a point is worked on.
   final SelectionPoint? pressed;
 
   /// The lifted object.
@@ -38,39 +38,42 @@ class CutoutLayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final object = this.object;
-    if (object != null) {
-      final cs = Theme.of(context).colorScheme;
-      return CustomPaint(
-        size: Size.infinite,
-        painter: CutoutPainter(
-          picture: picture,
-          object: object,
-          added: points.skip(1).toList(),
-          scale: scale,
-          primary: cs.primary,
-          onPrimary: cs.onPrimary,
-        ),
-      );
-    }
     final pressed = this.pressed;
-    if (pressed == null) return const SizedBox.expand();
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final at = _place(pressed, _fit(picture, constraints.biggest));
-        return Stack(
-          children: [
-            Positioned.fromRect(
-              rect: Rect.fromCircle(center: at, radius: _spinner / 2),
-              child: Transform.scale(
-                scale: 1 / scale,
-                child: const CircularProgressIndicator(
-                  semanticsLabel: 'Finding object',
-                ),
-              ),
+    final cs = Theme.of(context).colorScheme;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (object != null)
+          CustomPaint(
+            painter: CutoutPainter(
+              picture: picture,
+              object: object,
+              added: points.skip(1).toList(),
+              scale: scale,
+              primary: cs.primary,
+              onPrimary: cs.onPrimary,
             ),
-          ],
-        );
-      },
+          ),
+        if (pressed != null)
+          LayoutBuilder(
+            builder: (context, constraints) => Stack(
+              children: [
+                Positioned.fromRect(
+                  rect: Rect.fromCircle(
+                    center: _place(pressed, _fit(picture, constraints.biggest)),
+                    radius: _spinner / 2,
+                  ),
+                  child: Transform.scale(
+                    scale: 1 / scale,
+                    child: const CircularProgressIndicator(
+                      semanticsLabel: 'Finding object',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

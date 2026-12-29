@@ -85,6 +85,18 @@ void main() {
     expect(failed.push(step(40)).notice, isNull);
   });
 
+  test('(i) a mask is looked up by fractions of its size', () {
+    final mask = ConfidenceMask(2, 2, Uint8List.fromList([1, 2, 3, 4]));
+    expect(mask.confidenceAt(0, 0), 1);
+    expect(mask.confidenceAt(0.5, 0.49), 2);
+    expect(mask.confidenceAt(0.49, 0.5), 3);
+    expect(mask.confidenceAt(1, 1), 4);
+    for (final bad in [-0.01, 1.01]) {
+      expect(mask.confidenceAt(bad, 0), isNull);
+      expect(mask.confidenceAt(0, bad), isNull);
+    }
+  });
+
   test('(h) a mask whose length is not width times height is refused', () {
     expect(() => ConfidenceMask(2, 2, Uint8List(3)), throwsArgumentError);
     expect(() => ConfidenceMask(0, 2, Uint8List(0)), throwsArgumentError);

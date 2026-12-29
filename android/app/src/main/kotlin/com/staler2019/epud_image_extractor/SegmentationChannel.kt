@@ -113,6 +113,10 @@ class SegmentationChannel(
             result.error("BAD_POINTS", "Invalid points", null)
             return
         }
+        if (!SegmentationLimits.fit(points)) {
+            result.error("TOO_MANY_POINTS", "Too many points", null)
+            return
+        }
         session.segment(points) {
             when (it) {
                 is SegmentationAnswer.Found -> result.success(

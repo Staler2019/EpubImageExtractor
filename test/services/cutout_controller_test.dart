@@ -14,6 +14,7 @@ import '../helpers/cutout_fixture.dart';
 
 const left = SelectionPoint.include(0.1, 0.5);
 const right = SelectionPoint.include(0.9, 0.5);
+const low = SelectionPoint.include(0.1, 0.9);
 
 /// Holds each cut back until [gate] opens.
 class SlowRenderer extends CutoutRenderer {
@@ -200,6 +201,21 @@ void main() {
       expect(c.state.busy, isFalse);
     });
 
+    test('(D) too many points: says how to go on, not as an error', () async {
+      await lift();
+      final before = c.object;
+      engine.answer = (_) => throw PlatformException(code: 'TOO_MANY_POINTS');
+      await c.tap(right);
+      expect(c.object, same(before));
+      expect(c.state.steps, hasLength(1));
+      expect(c.state.busy, isFalse);
+      expect(
+        c.state.notice!.message,
+        'Too many points. Undo one to add another.',
+      );
+      expect(c.state.notice!.isError, isFalse);
+    });
+
     test('(j) nothing left keeps the lifted object with a notice', () async {
       await lift();
       final before = c.object;
@@ -209,17 +225,132 @@ void main() {
       expect(c.state.notice!.isError, isFalse);
     });
 
-    test('(k) a tap while one is computed is ignored', () async {
+    test('(k) taps while one is computed wait, and are a step each', () async {
       await lift();
       final slow = Completer<ConfidenceMask?>();
       engine.answer = (_) => slow.future;
       final first = c.tap(right);
       expect(c.state.busy, isTrue);
-      await c.tap(left);
+      expect(c.state.pressed, right);
+      final second = c.tap(low);
+      final third = c.tap(left);
       expect(engine.asked, hasLength(2));
+      expect(c.state.pressed, right);
+      engine.answer = null;
       slow.complete(engine.half(const [right]));
-      await first;
+      await Future.wait([first, second, third]);
+      expect(engine.asked.skip(1), [
+        [left, right],
+        [left, right, low],
+        [left, right, low, left],
+      ]);
       expect(c.state.busy, isFalse);
+      expect(c.state.pressed, isNull);
+      expect(c.state.steps, hasLength(4));
+    });
+
+    test('(H) an included point the object still misses is told', () async {
+      await lift();
+      final before = c.object;
+      // Sure on the left, just below the cut of 0.5 on the right.
+      engine.answer = (_) => ConfidenceMask(
+        20,
+        10,
+        Uint8List.fromList([
+          for (var i = 0; i < 200; i++) i % 20 < 10 ? 255 : 127,
+        ]),
+      );
+      await c.tap(right);
+      expect(
+        c.state.notice!.message,
+        'Could not include this spot. Try a larger Area.',
+      );
+      expect(c.state.notice!.isError, isFalse);
+      expect(c.object, same(before));
+      expect(c.state.steps, hasLength(1));
+
+      // An excluded one is meant to be missed.
+      engine.answer = null;
+      await c.tap(const SelectionPoint.exclude(0.9, 0.1));
+      expect(c.state.notice, isNull);
+      expect(c.state.steps, hasLength(2));
+    });
+
+    test('(I) one exactly at the cut is in', () async {
+      await lift();
+      engine.answer = (_) =>
+          ConfidenceMask(20, 10, Uint8List(200)..fillRange(0, 200, 128));
+      await c.tap(right);
+      expect(c.state.notice, isNull);
+      expect(c.state.steps, hasLength(2));
+    });
+
+    test('(J) at the largest Area, one that stays invisible is told', () async {
+      await lift();
+      await c.endArea(100);
+      final before = c.object;
+      for (final sure in [0, 1, 3]) {
+        engine.answer = (_) => ConfidenceMask(
+          20,
+          10,
+          Uint8List.fromList([
+            for (var i = 0; i < 200; i++) i % 20 < 10 ? 255 : sure,
+          ]),
+        );
+        await c.tap(right);
+        // There is no larger Area to try.
+        expect(c.state.notice?.message, 'Could not include this spot.');
+        expect(c.state.notice!.isError, isFalse);
+        expect(c.object, same(before));
+        expect(c.state.steps, hasLength(2), reason: 'sure $sure');
+      }
+    });
+
+    test('(E) a waiting tap goes on after one that failed', () async {
+      await lift();
+      final slow = Completer<ConfidenceMask?>();
+      engine.answer = (_) => slow.future;
+      final notices = <String>[];
+      c.addListener(() {
+        final n = c.state.notice;
+        if (n != null) notices.add(n.message);
+      });
+      final first = c.tap(right);
+      final second = c.tap(low);
+      engine.answer = null;
+      slow.completeError(PlatformException(code: 'lost'));
+      await Future.wait([first, second]);
+      expect(notices, ['Failed to cut out object: lost']);
+      expect(engine.asked.last, [left, low]);
+      expect(c.state.steps, hasLength(2));
+      expect(c.state.pressed, isNull);
+    });
+
+    test('(F) close forgets the taps that wait', () async {
+      await lift();
+      final slow = Completer<ConfidenceMask?>();
+      engine.answer = (_) => slow.future;
+      final first = c.tap(right);
+      final second = c.tap(low);
+      c.close();
+      slow.complete(engine.half(const [right]));
+      await Future.wait([first, second]);
+      expect(engine.asked, hasLength(2));
+      engine.answer = null;
+      await lift();
+      expect(engine.asked, hasLength(3));
+      expect(c.state.steps, hasLength(1));
+      expect(c.state.busy, isFalse);
+    });
+
+    test('(G) a tap during an undo is added to what the undo leaves', () async {
+      await lift();
+      await c.tap(right);
+      final undone = c.undo();
+      expect(c.state.busy, isTrue);
+      final tapped = c.tap(low);
+      await Future.wait([undone, tapped]);
+      expect(engine.asked.last, [left, low]);
       expect(c.state.steps, hasLength(2));
     });
   });
@@ -315,6 +446,31 @@ void main() {
       await Future.wait([first, ...rest]);
       expect(c.state.steps, hasLength(3));
       expect(c.area, closeTo(60, 1e-9));
+    });
+
+    test('(K) a tap waits for the end of a drag', () async {
+      renderer.gated = true;
+      final drag = c.dragArea(40);
+      final tap = c.tap(right);
+      final end = c.endArea(40);
+      renderer.gated = false;
+      await renderer.open(0);
+      await Future.wait([drag, tap, end]);
+      expect(c.state.steps, hasLength(3));
+      expect(c.state.steps[1].selection.points, hasLength(1));
+      expect(c.state.current!.selection.points.last, right);
+      expect(c.area, closeTo(40, 1e-9));
+    });
+
+    test('(L) a tap in the last cut of a drag is added after it', () async {
+      renderer.gated = true;
+      final end = c.endArea(70);
+      final tap = c.tap(right);
+      renderer.gated = false;
+      await renderer.open(0);
+      await Future.wait([end, tap]);
+      expect(c.state.steps, hasLength(3));
+      expect(c.state.current!.selection.points.last, right);
     });
 
     test('(v) no undo under a second drag; the slider goes on', () async {

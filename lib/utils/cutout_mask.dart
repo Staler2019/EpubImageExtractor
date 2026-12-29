@@ -50,10 +50,8 @@ CutoutShape? cleanAlphaMask(
 
   final stack = <int>[];
   for (final p in seeds) {
-    if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) continue;
-    final x = math.min((p.x * w).floor(), w - 1);
-    final y = math.min((p.y * h).floor(), h - 1);
-    if (values[y * w + x] >= minValue) stack.add(y * w + x);
+    final i = mask.indexAt(p.x, p.y);
+    if (i != null && values[i] >= minValue) stack.add(i);
   }
   if (stack.isEmpty) return null;
 
@@ -99,6 +97,20 @@ CutoutShape? cleanAlphaMask(
     right: maxX,
     bottom: maxY,
   );
+}
+
+/// Whether cutting [mask] at [cut] takes in [point]: at least as sure as the
+/// cut, and not so faint that it is dropped.
+bool takesIn(
+  ConfidenceMask mask,
+  SelectionPoint point, {
+  required double cut,
+  required double halfWidth,
+}) {
+  final sure = mask.confidenceAt(point.x, point.y);
+  return sure != null &&
+      sure >= cut * 255 &&
+      _opacityTable(cut, halfWidth)[sure] > 0;
 }
 
 /// The opacity for each confidence value: a linear ramp around [cut].

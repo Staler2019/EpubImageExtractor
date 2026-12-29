@@ -10,6 +10,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
+import 'package:epud_image_extractor/models/confidence_mask.dart';
 import 'package:epud_image_extractor/models/cutout_selection.dart';
 import 'package:epud_image_extractor/models/extraction_result.dart';
 import 'package:epud_image_extractor/models/segmentation_consent.dart';
@@ -465,10 +466,78 @@ void main() {
       expect(engine.asked.last.last, const SelectionPoint.exclude(0.25, 0.75));
       expect(tester.widget<CutoutLayer>(layer).points, hasLength(3));
 
-      await tester.tapAt(on(tester, 0.5, -0.05));
+      // 25 px above the picture.
+      await tester.tapAt(on(tester, 0.5, 0) - const Offset(0, 25));
       await settle(tester);
       expect(engine.asked, hasLength(3));
       expect(barsHidden(tester), isFalse);
+    });
+
+    testWidgets('(an) a tap at the edge, where Back is swiped, adds a point', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      tester.view.systemGestureInsets = const FakeViewPadding(
+        left: 30,
+        right: 30,
+      );
+      await tester.pump();
+      await lift(tester);
+      for (final (i, x) in [0.01, 0.99].indexed) {
+        await tester.tapAt(on(tester, x, 0.25));
+        await tester.pump();
+        await until(
+          tester,
+          () => engine.asked.length == i + 2 && isLifted(tester),
+        );
+        expect(engine.asked.last.last, SelectionPoint.include(x, 0.25));
+      }
+    });
+
+    testWidgets('(ap) a tap just beside the picture means its edge', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      await lift(tester);
+      await tester.tapAt(on(tester, 0.75, 1) + const Offset(0, 23));
+      await tester.pump();
+      await until(tester, () => engine.asked.length == 2 && isLifted(tester));
+      expect(engine.asked.last.last, const SelectionPoint.include(0.75, 1));
+    });
+
+    testWidgets('(aq) a spinner turns at the tap until it is done', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      await lift(tester);
+      final slow = Completer<ConfidenceMask?>();
+      engine.answer = (_) => slow.future;
+      await tester.tapAt(on(tester, 0.75, 0.25));
+      await tester.pump();
+      expect(tester.getCenter(spinner), on(tester, 0.75, 0.25));
+      expect(tester.widget<CutoutLayer>(layer).object, isNotNull);
+      slow.complete(engine.half(const [SelectionPoint.include(0.75, 0.25)]));
+      await until(tester, () => isLifted(tester));
+      expect(spinner, findsNothing);
+    });
+
+    testWidgets('(ao) a swipe from there, or one the system takes, does not', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      tester.view.systemGestureInsets = const FakeViewPadding(left: 30);
+      await tester.pump();
+      await lift(tester);
+      final edge = on(tester, 0.01, 0.25);
+      final swipe = await tester.startGesture(edge);
+      await swipe.moveBy(const Offset(60, 0));
+      await swipe.up();
+      final taken = await tester.startGesture(edge);
+      await taken.cancel();
+      await settle(tester);
+      expect(engine.asked, hasLength(1));
+      expect(pagePixels(tester), 0);
+      expect(isLifted(tester), isTrue);
     });
 
     testWidgets('(j) Area recuts and Undo goes back', (tester) async {
@@ -867,7 +936,7 @@ void main() {
         await tester.tapAt(on(tester, 0.75, 0.25));
         await until(
           tester,
-          () => find.text('No object found here').evaluate().isNotEmpty,
+          () => find.textContaining('Could not include').evaluate().isNotEmpty,
         );
         await messageGone(tester);
         expect(find.byType(SnackBar), findsNothing);

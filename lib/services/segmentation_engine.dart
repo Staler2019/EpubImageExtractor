@@ -91,6 +91,9 @@ abstract class SegmentationEngine {
 
   /// The error code of work refused for lack of consent.
   static const noConsent = 'NO_CONSENT';
+
+  /// The error code of more points than the engine takes.
+  static const tooManyPoints = 'TOO_MANY_POINTS';
 }
 
 /// The engine behind the `segmentation` channel (`SegmentationChannel.swift`).

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../models/confidence_mask.dart';
 import '../models/cutout_selection.dart';
 import '../models/cutout_state.dart';
+import '../utils/cutout_mask.dart';
 import 'cutout_renderer.dart';
 import 'segmentation_engine.dart';
 
@@ -101,12 +102,29 @@ class CutoutController extends ChangeNotifier {
     _set(CutoutState.failure(notice));
   }
 
-  /// Adds [point] to the lifted object's selection.
+  /// Points tapped but not added yet, the next one first.
+  final _tapped = <SelectionPoint>[];
+
+  /// Adds [point] to the lifted object's selection, after the step that is
+  /// being computed and the drag of the Area slider, if any.
   Future<void> tap(SelectionPoint point) async {
-    final current = _state.current;
-    if (current == null || _state.busy || _dragged != null) return;
+    if (_state.current == null) return;
+    _tapped.add(point);
+    await _addTapped();
+  }
+
+  /// Adds the waiting points, unless a step is being computed or the slider is
+  /// dragged: those do it when done.
+  Future<void> _addTapped() async {
+    while (_tapped.isNotEmpty && !_state.busy && _dragged == null) {
+      await _add(_tapped.removeAt(0));
+    }
+  }
+
+  Future<void> _add(SelectionPoint point) async {
+    final current = _state.current!;
     final run = ++_run;
-    _set(_state.copyWith(busy: true));
+    _set(_state.copyWith(busy: true, pressed: point));
     CutoutNotice notice;
     try {
       final found = await _find(
@@ -119,15 +137,33 @@ class CutoutController extends ChangeNotifier {
         found?.object.dispose();
         return;
       }
+      final including = point.mode == PointMode.include;
       if (found != null) {
-        _replaceObject(found.object, _state.push(found.step));
-        return;
+        final (:step, :object) = found;
+        if (!including ||
+            takesIn(
+              step.mask,
+              point,
+              cut: step.selection.cut,
+              halfWidth: _engine.traits.halfWidth,
+            )) {
+          _replaceObject(object, _state.push(step));
+          return;
+        }
+        // The marker would claim what the object does not show.
+        object.dispose();
       }
-      notice = const CutoutNotice.notFound();
+      notice = including
+          ? CutoutNotice.notIncluded(
+              largerAreaLeft: current.selection.area < CutoutSelection.maxArea,
+            )
+          : const CutoutNotice.notFound();
     } catch (e) {
       if (run != _run) return;
       if (_isWithdrawn(e)) return close();
-      notice = _failed(_reason(e));
+      notice = _isFull(e)
+          ? const CutoutNotice.tooManyPoints()
+          : _failed(_reason(e));
     }
     _set(_state.copyWith(busy: false, notice: notice));
   }
@@ -182,6 +218,7 @@ class CutoutController extends ChangeNotifier {
     } finally {
       if (run == _run) _cutting = false;
     }
+    await _addTapped();
   }
 
   /// The selection of the last cut that kept something in this drag.
@@ -217,6 +254,7 @@ class CutoutController extends ChangeNotifier {
       if (run != _run) return;
       _set(_state.copyWith(busy: false, notice: _failed(_reason(e))));
     }
+    await _addTapped();
   }
 
   /// Puts the object down and forgets the selection.
@@ -271,6 +309,7 @@ class CutoutController extends ChangeNotifier {
     _run++;
     _cutting = false;
     _wanted.clear();
+    _tapped.clear();
     _dragged = null;
     _kept = null;
     final object = _object;
@@ -285,6 +324,10 @@ class CutoutController extends ChangeNotifier {
   /// Whether the user took the consent back: that needs no explanation.
   static bool _isWithdrawn(Object error) =>
       error is PlatformException && error.code == SegmentationEngine.noConsent;
+
+  static bool _isFull(Object error) =>
+      error is PlatformException &&
+      error.code == SegmentationEngine.tooManyPoints;
 
   static CutoutNotice _failed(String reason) =>
       CutoutNotice.error('Failed to cut out object: $reason');
