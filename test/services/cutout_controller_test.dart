@@ -285,6 +285,27 @@ void main() {
       expect(c.state.steps, hasLength(2));
     });
 
+    test('(J) at the largest Area, one that stays invisible is told', () async {
+      await lift();
+      await c.endArea(100);
+      final before = c.object;
+      for (final sure in [0, 1, 3]) {
+        engine.answer = (_) => ConfidenceMask(
+          20,
+          10,
+          Uint8List.fromList([
+            for (var i = 0; i < 200; i++) i % 20 < 10 ? 255 : sure,
+          ]),
+        );
+        await c.tap(right);
+        // There is no larger Area to try.
+        expect(c.state.notice?.message, 'Could not include this spot.');
+        expect(c.state.notice!.isError, isFalse);
+        expect(c.object, same(before));
+        expect(c.state.steps, hasLength(2), reason: 'sure $sure');
+      }
+    });
+
     test('(E) a waiting tap goes on after one that failed', () async {
       await lift();
       final slow = Completer<ConfidenceMask?>();

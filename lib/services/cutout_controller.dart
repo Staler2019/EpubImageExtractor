@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../models/confidence_mask.dart';
 import '../models/cutout_selection.dart';
 import '../models/cutout_state.dart';
+import '../utils/cutout_mask.dart';
 import 'cutout_renderer.dart';
 import 'segmentation_engine.dart';
 
@@ -139,8 +140,13 @@ class CutoutController extends ChangeNotifier {
       final including = point.mode == PointMode.include;
       if (found != null) {
         final (:step, :object) = found;
-        final sure = step.mask.confidenceAt(point.x, point.y) ?? 0;
-        if (!including || sure >= step.selection.cut * 255) {
+        if (!including ||
+            takesIn(
+              step.mask,
+              point,
+              cut: step.selection.cut,
+              halfWidth: _engine.traits.halfWidth,
+            )) {
           _replaceObject(object, _state.push(step));
           return;
         }
@@ -148,7 +154,9 @@ class CutoutController extends ChangeNotifier {
         object.dispose();
       }
       notice = including
-          ? const CutoutNotice.notIncluded()
+          ? CutoutNotice.notIncluded(
+              largerAreaLeft: current.selection.area < CutoutSelection.maxArea,
+            )
           : const CutoutNotice.notFound();
     } catch (e) {
       if (run != _run) return;

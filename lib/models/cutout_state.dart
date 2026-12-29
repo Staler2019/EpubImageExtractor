@@ -20,8 +20,10 @@ class CutoutNotice {
   const CutoutNotice.notFound()
     : message = 'No object found here',
       isError = false;
-  const CutoutNotice.notIncluded()
-    : message = 'Could not include this spot. Try a larger Area.',
+  const CutoutNotice.notIncluded({required bool largerAreaLeft})
+    : message = largerAreaLeft
+          ? 'Could not include this spot. Try a larger Area.'
+          : 'Could not include this spot.',
       isError = false;
   const CutoutNotice.tooManyPoints()
     : message = 'Too many points. Undo one to add another.',

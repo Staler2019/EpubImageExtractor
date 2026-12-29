@@ -99,6 +99,20 @@ CutoutShape? cleanAlphaMask(
   );
 }
 
+/// Whether cutting [mask] at [cut] takes in [point]: at least as sure as the
+/// cut, and not so faint that it is dropped.
+bool takesIn(
+  ConfidenceMask mask,
+  SelectionPoint point, {
+  required double cut,
+  required double halfWidth,
+}) {
+  final sure = mask.confidenceAt(point.x, point.y);
+  return sure != null &&
+      sure >= cut * 255 &&
+      _opacityTable(cut, halfWidth)[sure] > 0;
+}
+
 /// The opacity for each confidence value: a linear ramp around [cut].
 Uint8List _opacityTable(double cut, double halfWidth) {
   final low = math.max(cut - halfWidth, 0.01);
