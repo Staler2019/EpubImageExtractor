@@ -101,12 +101,29 @@ class CutoutController extends ChangeNotifier {
     _set(CutoutState.failure(notice));
   }
 
-  /// Adds [point] to the lifted object's selection.
+  /// Points tapped but not added yet, the next one first.
+  final _tapped = <SelectionPoint>[];
+
+  /// Adds [point] to the lifted object's selection, after the step that is
+  /// being computed, if any.
   Future<void> tap(SelectionPoint point) async {
-    final current = _state.current;
-    if (current == null || _state.busy || _dragged != null) return;
+    if (_state.current == null || _dragged != null) return;
+    _tapped.add(point);
+    await _addTapped();
+  }
+
+  /// Adds the waiting points, unless a step is being computed: that one does
+  /// it when done.
+  Future<void> _addTapped() async {
+    while (_tapped.isNotEmpty && !_state.busy) {
+      await _add(_tapped.removeAt(0));
+    }
+  }
+
+  Future<void> _add(SelectionPoint point) async {
+    final current = _state.current!;
     final run = ++_run;
-    _set(_state.copyWith(busy: true));
+    _set(_state.copyWith(busy: true, pressed: point));
     CutoutNotice notice;
     try {
       final found = await _find(
@@ -219,6 +236,7 @@ class CutoutController extends ChangeNotifier {
       if (run != _run) return;
       _set(_state.copyWith(busy: false, notice: _failed(_reason(e))));
     }
+    await _addTapped();
   }
 
   /// Puts the object down and forgets the selection.
@@ -273,6 +291,7 @@ class CutoutController extends ChangeNotifier {
     _run++;
     _cutting = false;
     _wanted.clear();
+    _tapped.clear();
     _dragged = null;
     _kept = null;
     final object = _object;

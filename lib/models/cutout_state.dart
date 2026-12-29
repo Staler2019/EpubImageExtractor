@@ -66,7 +66,8 @@ class CutoutState {
 
   final CutoutStatus status;
 
-  /// The long-pressed point, while analysing.
+  /// The point being worked on: the long-pressed one while analysing, a tapped
+  /// one while it is added.
   final SelectionPoint? pressed;
 
   /// The steps so far, the one on screen last.
@@ -98,13 +99,16 @@ class CutoutState {
         )
       : this;
 
-  /// The same steps with [busy] and [notice] replaced.
-  CutoutState copyWith({required bool busy, CutoutNotice? notice}) =>
-      CutoutState._(
-        status: status,
-        pressed: pressed,
-        steps: steps,
-        busy: busy,
-        notice: notice,
-      );
+  /// The same steps with [busy], [pressed] and [notice] replaced.
+  CutoutState copyWith({
+    required bool busy,
+    SelectionPoint? pressed,
+    CutoutNotice? notice,
+  }) => CutoutState._(
+    status: status,
+    pressed: pressed,
+    steps: steps,
+    busy: busy,
+    notice: notice,
+  );
 }

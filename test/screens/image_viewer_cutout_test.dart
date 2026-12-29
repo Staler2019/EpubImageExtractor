@@ -10,6 +10,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
+import 'package:epud_image_extractor/models/confidence_mask.dart';
 import 'package:epud_image_extractor/models/cutout_selection.dart';
 import 'package:epud_image_extractor/models/extraction_result.dart';
 import 'package:epud_image_extractor/models/segmentation_consent.dart';
@@ -502,6 +503,22 @@ void main() {
       await tester.pump();
       await until(tester, () => engine.asked.length == 2 && isLifted(tester));
       expect(engine.asked.last.last, const SelectionPoint.include(0.75, 1));
+    });
+
+    testWidgets('(aq) a spinner turns at the tap until it is done', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      await lift(tester);
+      final slow = Completer<ConfidenceMask?>();
+      engine.answer = (_) => slow.future;
+      await tester.tapAt(on(tester, 0.75, 0.25));
+      await tester.pump();
+      expect(tester.getCenter(spinner), on(tester, 0.75, 0.25));
+      expect(tester.widget<CutoutLayer>(layer).object, isNotNull);
+      slow.complete(engine.half(const [SelectionPoint.include(0.75, 0.25)]));
+      await until(tester, () => isLifted(tester));
+      expect(spinner, findsNothing);
     });
 
     testWidgets('(ao) a swipe from there, or one the system takes, does not', (

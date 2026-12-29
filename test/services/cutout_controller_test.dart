@@ -14,6 +14,7 @@ import '../helpers/cutout_fixture.dart';
 
 const left = SelectionPoint.include(0.1, 0.5);
 const right = SelectionPoint.include(0.9, 0.5);
+const low = SelectionPoint.include(0.1, 0.9);
 
 /// Holds each cut back until [gate] opens.
 class SlowRenderer extends CutoutRenderer {
@@ -224,17 +225,75 @@ void main() {
       expect(c.state.notice!.isError, isFalse);
     });
 
-    test('(k) a tap while one is computed is ignored', () async {
+    test('(k) taps while one is computed wait, and are a step each', () async {
       await lift();
       final slow = Completer<ConfidenceMask?>();
       engine.answer = (_) => slow.future;
       final first = c.tap(right);
       expect(c.state.busy, isTrue);
-      await c.tap(left);
+      expect(c.state.pressed, right);
+      final second = c.tap(low);
+      final third = c.tap(left);
       expect(engine.asked, hasLength(2));
+      expect(c.state.pressed, right);
+      engine.answer = null;
       slow.complete(engine.half(const [right]));
-      await first;
+      await Future.wait([first, second, third]);
+      expect(engine.asked.skip(1), [
+        [left, right],
+        [left, right, low],
+        [left, right, low, left],
+      ]);
       expect(c.state.busy, isFalse);
+      expect(c.state.pressed, isNull);
+      expect(c.state.steps, hasLength(4));
+    });
+
+    test('(E) a waiting tap goes on after one that failed', () async {
+      await lift();
+      final slow = Completer<ConfidenceMask?>();
+      engine.answer = (_) => slow.future;
+      final notices = <String>[];
+      c.addListener(() {
+        final n = c.state.notice;
+        if (n != null) notices.add(n.message);
+      });
+      final first = c.tap(right);
+      final second = c.tap(low);
+      engine.answer = null;
+      slow.completeError(PlatformException(code: 'lost'));
+      await Future.wait([first, second]);
+      expect(notices, ['Failed to cut out object: lost']);
+      expect(engine.asked.last, [left, low]);
+      expect(c.state.steps, hasLength(2));
+      expect(c.state.pressed, isNull);
+    });
+
+    test('(F) close forgets the taps that wait', () async {
+      await lift();
+      final slow = Completer<ConfidenceMask?>();
+      engine.answer = (_) => slow.future;
+      final first = c.tap(right);
+      final second = c.tap(low);
+      c.close();
+      slow.complete(engine.half(const [right]));
+      await Future.wait([first, second]);
+      expect(engine.asked, hasLength(2));
+      engine.answer = null;
+      await lift();
+      expect(engine.asked, hasLength(3));
+      expect(c.state.steps, hasLength(1));
+      expect(c.state.busy, isFalse);
+    });
+
+    test('(G) a tap during an undo is added to what the undo leaves', () async {
+      await lift();
+      await c.tap(right);
+      final undone = c.undo();
+      expect(c.state.busy, isTrue);
+      final tapped = c.tap(low);
+      await Future.wait([undone, tapped]);
+      expect(engine.asked.last, [left, low]);
       expect(c.state.steps, hasLength(2));
     });
   });
