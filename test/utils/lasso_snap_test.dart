@@ -321,9 +321,9 @@ void main() {
       }
     });
 
-    test('(u) a loop may shrink to little more than half', () {
-      final snapped = snap(ring(360, 30), circle(41), 4);
-      expect(iou(snapped, circle(41)), inInclusiveRange(0.5, 0.6));
+    test('(u) a small thing is found, however much the loop shrinks', () {
+      final snapped = snap(ring(360, 16), circle(27), 4);
+      expect(iou(snapped, circle(16)), greaterThan(0.8));
     });
 
     test('(p) what follows the border does not count', () {

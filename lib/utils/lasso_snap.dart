@@ -17,8 +17,8 @@ double lassoSnapMargin(double band) => (_wider + 1) * band + _edgeMargin;
 /// near it: at most [band] pixels away, and where there is no edge it stays.
 ///
 /// A loop drawn too far off meets few edges there. It is moved up to three
-/// times as far when that puts most of it on one and leaves it at least half
-/// as large; always looking that far draws small things to what lies beside
+/// times as far when that puts most of it on one and does not fold it onto
+/// itself; always looking that far draws small things to what lies beside
 /// them. Measured on hand-marked book pages: see the ledger of
 /// feat/cutout-lasso.
 List<Offset> snapLassoToEdges(
@@ -30,6 +30,7 @@ List<Offset> snapLassoToEdges(
 }) {
   const enough = 0.6;
   const enoughWider = 0.75;
+  const mostFolded = 0.45;
   final line = _resample(loop);
   final edges = _Edges(rgba, width, height);
   (List<Offset>, double) within(double reach) {
@@ -41,20 +42,40 @@ List<Offset> snapLassoToEdges(
   final (near, share) = within(band);
   if (share >= enough) return near;
   final (far, farShare) = within(_wider * band);
-  // A slim loop over an edge would fall flat on it from both sides.
-  final keeps = _area(far) >= _area(line) / 2;
-  return farShare >= enoughWider && keeps ? far : near;
+  if (farShare < enoughWider) return near;
+  return _foldedShare(far) <= mostFolded ? far : near;
 }
 
-/// The area inside [loop].
-double _area(List<Offset> loop) {
-  var twice = 0.0;
-  var p = loop.last;
-  for (final q in loop) {
-    twice += p.dx * q.dy - q.dx * p.dy;
-    p = q;
+/// The share of [loop] that lies on another part of it, as that of a slim loop
+/// does when both its sides are moved onto the same edge. The few points where
+/// it closes count too.
+double _foldedShare(List<Offset> loop) {
+  const cell = 3.0;
+  const apart = 12.0;
+  final at = Float64List(loop.length);
+  for (var i = 1; i < loop.length; i++) {
+    at[i] = at[i - 1] + (loop[i] - loop[i - 1]).distance;
   }
-  return twice.abs() / 2;
+
+  (int, int) cellOf(Offset p) => (p.dx ~/ cell, p.dy ~/ cell);
+  final places = <(int, int), List<double>>{};
+  for (final (i, p) in loop.indexed) {
+    (places[cellOf(p)] ??= []).add(at[i]);
+  }
+  bool isFolded(int i) {
+    final (x, y) = cellOf(loop[i]);
+    for (var dy = -1; dy <= 1; dy++) {
+      for (var dx = -1; dx <= 1; dx++) {
+        for (final other in places[(x + dx, y + dy)] ?? const <double>[]) {
+          if ((at[i] - other).abs() > apart) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  final folded = Iterable<int>.generate(loop.length).where(isFolded);
+  return folded.length / loop.length;
 }
 
 /// The share of [line] that is on one of [edges]. What is less than [border]
