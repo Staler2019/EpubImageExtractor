@@ -46,6 +46,11 @@ ones in the panel, the S2b boards hold:
   「本來include, exclude就是要加上套索，你怎麼又設計一個？」). A tap still adds a
   point; one finger draws, two move and zoom (使用者裁定：「兩指移動和縮放」).
 - A rough loop snaps to the edges (使用者裁定：「圈大概，自動貼齊邊緣」).
+  That holds for a mouse or a pen. A finger is too thick for it (使用者：「手指是
+  粗的」), so its loop, up to 15 px off, takes what it goes round by colour. When
+  that cannot be told, it shrinks (使用者裁定：「如果無法判斷，就往窄的縮」).
+- A loop begun where the system takes a Back swipe draws nothing and says
+  `Start the loop farther from the edge.` (approved 2026-12-30:「ok」).
 - Invert swaps what is kept and what goes (使用者裁定：「直接對調勒」). Include
   still means keep, Exclude still means remove.
 - Approved with the boards (使用者裁定：「ok」): Undo and Redo in the first row,
