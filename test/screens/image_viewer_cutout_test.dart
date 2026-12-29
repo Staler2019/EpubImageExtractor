@@ -465,7 +465,8 @@ void main() {
       expect(engine.asked.last.last, const SelectionPoint.exclude(0.25, 0.75));
       expect(tester.widget<CutoutLayer>(layer).points, hasLength(3));
 
-      await tester.tapAt(on(tester, 0.5, -0.05));
+      // 25 px above the picture.
+      await tester.tapAt(on(tester, 0.5, 0) - const Offset(0, 25));
       await settle(tester);
       expect(engine.asked, hasLength(3));
       expect(barsHidden(tester), isFalse);
@@ -490,6 +491,17 @@ void main() {
         );
         expect(engine.asked.last.last, SelectionPoint.include(x, 0.25));
       }
+    });
+
+    testWidgets('(ap) a tap just beside the picture means its edge', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      await lift(tester);
+      await tester.tapAt(on(tester, 0.75, 1) + const Offset(0, 23));
+      await tester.pump();
+      await until(tester, () => engine.asked.length == 2 && isLifted(tester));
+      expect(engine.asked.last.last, const SelectionPoint.include(0.75, 1));
     });
 
     testWidgets('(ao) a swipe from there, or one the system takes, does not', (

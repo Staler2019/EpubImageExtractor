@@ -158,6 +158,9 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   // cutout: the long press is timed from the raw pointers too, for the same
   // reason as the tap
   static const double _minCutoutSide = 128;
+
+  /// How far beside the picture a tap still means its edge: about a fingertip.
+  static const double _tapSlack = 24;
   late final CutoutController _cutout;
   Timer? _press;
   PointMode _tapMode = PointMode.include;
@@ -467,7 +470,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   void _addCutoutPoint(Offset at) {
     final picture = _cutout.picture!;
     final size = Size(picture.width.toDouble(), picture.height.toDouble());
-    final p = normalisedImagePoint(at, _pictureRect(size));
+    final p = normalisedImagePoint(at, _pictureRect(size), slack: _tapSlack);
     if (p == null) return;
     unawaited(_cutout.tap(SelectionPoint.of(_tapMode, p.x, p.y)));
   }
