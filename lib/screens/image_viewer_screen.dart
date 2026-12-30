@@ -20,6 +20,7 @@ import '../services/segmentation_engine.dart';
 import '../utils/cutout_hit.dart';
 import '../utils/file_saver.dart';
 import '../utils/hero_rect.dart';
+import '../utils/lasso_fill.dart';
 import '../utils/viewer_gesture_logic.dart';
 import '../widgets/cutout_consent_dialogs.dart';
 import '../widgets/cutout_layer.dart';
@@ -163,7 +164,26 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   static const double _tapSlack = 24;
   late final CutoutController _cutout;
   Timer? _press;
+
+  /// What a tap or a loop on the picture does.
   PointMode _tapMode = PointMode.include;
+
+  /// The places of the current touch, in fractions of the picture, if it may
+  /// draw a loop round a part.
+  List<Offset>? _strokeWay;
+
+  /// Whether a finger draws it, not a mouse or a pen.
+  bool _byFinger = false;
+
+  /// Whether it began where the system takes a Back swipe: such a touch may
+  /// end at any moment, so it draws nothing.
+  bool _fromEdge = false;
+
+  /// Whether the touch has gone too far to be a tap.
+  bool _drawing = false;
+
+  /// The line on screen: [_strokeWay] while [_drawing], but not [_fromEdge].
+  final _stroke = ValueNotifier<List<Offset>>(const []);
   bool _savingCutout = false;
   final _barsKey = GlobalKey();
 
@@ -218,6 +238,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       ..removeListener(_onCutout)
       ..dispose();
     if (_hidden) _setSystemBars(hidden: false);
+    _stroke.dispose();
     _chrome.dispose();
     _spring.dispose();
     _pages.dispose();
@@ -290,8 +311,12 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
       } else if (_cutout.state.isActive) {
         _spoilTap();
       }
+      _byFinger = e.kind == PointerDeviceKind.touch;
+      _fromEdge = _takesBackSwipe(e.position.dx);
+      _strokeWay = _mayDraw(e) ? [?_onCutPicture(e.position, _tapSlack)] : null;
     } else {
       _spoilTap();
+      _dropStroke();
     }
   }
 
@@ -303,14 +328,15 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
 
   void _onPointerMove(PointerMoveEvent e) {
     final down = _tapDown;
-    if (down != null && (e.position - down).distance > kTouchSlop) {
-      _spoilTap();
-    }
+    final moved = down != null && (e.position - down).distance > kTouchSlop;
+    if (moved) _spoilTap();
+    _draw(e.position, begins: moved);
   }
 
   void _onPointerUp(PointerUpEvent e) {
     _session = _session.pointerUp();
     if (_session.downCount != 0) return;
+    _endStroke();
     final downTime = _tapDownTime;
     if (!_tapSpoiled &&
         downTime != null &&
@@ -327,6 +353,53 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   void _onPointerCancel(PointerCancelEvent e) {
     _session = _session.pointerUp();
     _spoilTap();
+    _dropStroke();
+  }
+
+  // ---- lasso --------------------------------------------------------------
+
+  /// Whether a touch at [e] may draw: an object is lifted, and it is not
+  /// another mouse button.
+  bool _mayDraw(PointerDownEvent e) =>
+      _cutout.state.current != null && e.buttons == kPrimaryButton;
+
+  bool _takesBackSwipe(double x) {
+    final inset = MediaQuery.systemGestureInsetsOf(context);
+    return x < inset.left || x > MediaQuery.sizeOf(context).width - inset.right;
+  }
+
+  /// Takes the line on to [at], if the touch draws.
+  void _draw(Offset at, {required bool begins}) {
+    final way = _strokeWay;
+    if (way == null || way.isEmpty) return;
+    final p = _onCutPicture(at, double.infinity);
+    if (p == null) return;
+    way.add(p);
+    if (begins) _drawing = true;
+    if (_drawing && !_fromEdge) _stroke.value = [...way];
+  }
+
+  void _endStroke() {
+    final loop = _drawing ? _strokeWay : null;
+    final shown = _cutPictureRect()?.size;
+    _dropStroke();
+    if (loop == null || shown == null) return;
+    if (!_fromEdge) {
+      unawaited(
+        _cutout.lasso(_tapMode, loop, shown: shown, byFinger: _byFinger),
+      );
+    } else if (isLoop([
+      for (final p in loop) p.scale(shown.width, shown.height),
+    ])) {
+      _say(const CutoutNotice.loopAtEdge().message, isError: false);
+    }
+  }
+
+  /// Forgets the line; the touch draws no more.
+  void _dropStroke() {
+    _strokeWay = null;
+    _drawing = false;
+    _stroke.value = const [];
   }
 
   void _toggleChrome() {
@@ -467,12 +540,26 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     ),
   );
 
+  /// Where the picture being cut is on screen.
+  Rect? _cutPictureRect() {
+    final picture = _cutout.picture;
+    if (picture == null) return null;
+    return _pictureRect(
+      Size(picture.width.toDouble(), picture.height.toDouble()),
+    );
+  }
+
+  /// [at] in fractions of the picture being cut; its edge up to [slack] beside
+  /// it.
+  Offset? _onCutPicture(Offset at, double slack) {
+    final p = normalisedImagePoint(at, _cutPictureRect(), slack: slack);
+    return p == null ? null : Offset(p.x, p.y);
+  }
+
   void _addCutoutPoint(Offset at) {
-    final picture = _cutout.picture!;
-    final size = Size(picture.width.toDouble(), picture.height.toDouble());
-    final p = normalisedImagePoint(at, _pictureRect(size), slack: _tapSlack);
+    final p = _onCutPicture(at, _tapSlack);
     if (p == null) return;
-    unawaited(_cutout.tap(SelectionPoint.of(_tapMode, p.x, p.y)));
+    unawaited(_cutout.tap(SelectionPoint.of(_tapMode, p.dx, p.dy)));
   }
 
   void _onCutout() {
@@ -579,8 +666,12 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
         _mode == GestureMode.ignore && !_cutout.state.isActive) {
       _spoilTap();
     }
-    // A lifted object can be zoomed and panned, but not swiped away.
-    if (_cutout.state.isActive && _mode == GestureMode.undecided) {
+    // A lifted object can be zoomed and panned with two fingers, but not swiped
+    // away; one finger draws.
+    if (_cutout.state.isActive && _mode == GestureMode.undecided ||
+        _cutout.state.current != null &&
+            _mode == GestureMode.pan &&
+            !_session.multiTouched) {
       _mode = GestureMode.inert;
     }
     _startScale = _scale;
@@ -860,6 +951,8 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
               onAreaEnd: _cutout.endArea,
               onAbout: _hasAbout ? _openAbout : null,
               onUndo: state.canUndo ? _cutout.undo : null,
+              onRedo: state.canRedo ? _cutout.redo : null,
+              onInvert: state.canInvert ? _cutout.invert : null,
               onClose: _cutout.close,
               onSave: state.busy || _savingCutout ? null : _saveCutout,
             ),
@@ -872,6 +965,12 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     return LayoutBuilder(
       key: const Key('viewer-picture-area'),
       builder: (context, constraints) {
+        if (_strokeWay != null && _box != constraints.biggest) {
+          // The picture moves from under the finger.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _dropStroke();
+          });
+        }
         _box = constraints.biggest;
         _areaContext = context;
         return Listener(
@@ -909,6 +1008,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
                   }
                   final s = _scale * (1 - f * 0.3);
                   final lifting = _cutout.picture;
+                  final selection = _cutout.state.current?.selection;
                   if (lifting != null && !widget.hidePicture) {
                     child = Stack(
                       fit: StackFit.expand,
@@ -919,9 +1019,9 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
                           scale: s,
                           pressed: _cutout.state.pressed,
                           object: _cutout.object,
-                          points:
-                              _cutout.state.current?.selection.points ??
-                              const [],
+                          markers: selection?.markers ?? const [],
+                          inverted: selection?.inverted ?? false,
+                          stroke: _stroke,
                         ),
                       ],
                     );

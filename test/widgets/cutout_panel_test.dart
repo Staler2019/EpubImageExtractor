@@ -1,10 +1,26 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/models/cutout_selection.dart';
 import 'package:epud_image_extractor/widgets/cutout_panel.dart';
 
 void main() {
+  // The test font is wider than Roboto: labels would wrap where they do not.
+  setUpAll(() async {
+    final fonts =
+        '${Platform.environment['FLUTTER_ROOT']}'
+        '/bin/cache/artifacts/material_fonts';
+    final roboto = FontLoader('Roboto');
+    for (final weight in ['Regular', 'Medium']) {
+      final file = File('$fonts/Roboto-$weight.ttf').readAsBytesSync();
+      roboto.addFont(Future.value(ByteData.sublistView(file)));
+    }
+    await roboto.load();
+  });
+
   late List<String> log;
   setUp(() => log = []);
 
@@ -15,6 +31,8 @@ void main() {
     double bottomInset = 0,
     bool analysing = false,
     bool canUndo = true,
+    bool canRedo = true,
+    bool canInvert = true,
     bool canSave = true,
     bool about = false,
     PointMode mode = PointMode.include,
@@ -39,6 +57,8 @@ void main() {
               onAreaEnd: (v) => log.add('end'),
               onAbout: about ? () => log.add('about') : null,
               onUndo: canUndo ? () => log.add('undo') : null,
+              onRedo: canRedo ? () => log.add('redo') : null,
+              onInvert: canInvert ? () => log.add('invert') : null,
               onClose: () => log.add('close'),
               onSave: canSave ? () => log.add('save') : null,
             ),
@@ -59,34 +79,35 @@ void main() {
     const top = 844 - 200;
     expect(dy(tester, find.text('Include')), top + 36);
     expect(dy(tester, find.byTooltip('Undo')), top + 36);
+    expect(dy(tester, find.byTooltip('Redo')), top + 36);
     expect(dy(tester, find.byType(Slider)), top + 90);
     expect(dy(tester, find.byTooltip('Close')), top + 160);
     expect(dy(tester, find.text('Save')), top + 160);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  testWidgets('(b) from 600 px the controls share one row', (tester) async {
-    await pump(tester, width: 600);
+  testWidgets('(b) from 648 px the controls share one row', (tester) async {
+    await pump(tester, width: 648);
     expect(height(tester), 128);
     const row = 844 - 128 + 24.0;
     expect(dy(tester, find.text('Include')), row);
     expect(dy(tester, find.byType(Slider)), row);
     expect(dy(tester, find.byTooltip('Undo')), row);
-    await pump(tester, width: 599);
+    await pump(tester, width: 647);
     expect(height(tester), 200);
   });
 
   testWidgets(
-    '(i) About stands left of Undo, where there is something to tell',
+    '(i) About stands right of Close, where there is something to tell',
     (tester) async {
       final about = find.byTooltip('About cutout');
       await pump(tester);
       expect(about, findsNothing);
       for (final width in [390.0, 800.0]) {
         await pump(tester, width: width, about: true);
-        expect(dy(tester, about), dy(tester, find.byTooltip('Undo')));
+        expect(dy(tester, about), dy(tester, find.byTooltip('Close')));
         expect(
-          tester.getCenter(find.byTooltip('Undo')).dx -
-              tester.getCenter(about).dx,
+          tester.getCenter(about).dx -
+              tester.getCenter(find.byTooltip('Close')).dx,
           48,
         );
         await tester.tap(about);
@@ -95,6 +116,45 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  testWidgets(
+    '(l) Redo stands right of Undo, off while there is nothing to redo',
+    (tester) async {
+      for (final width in [390.0, 800.0]) {
+        await pump(tester, width: width);
+        expect(
+          tester.getCenter(find.byTooltip('Redo')) -
+              tester.getCenter(find.byTooltip('Undo')),
+          const Offset(48, 0),
+        );
+      }
+      await tester.tap(find.byTooltip('Redo'));
+      expect(log, ['redo']);
+      await pump(tester, canRedo: false);
+      await tester.tap(find.byTooltip('Redo'), warnIfMissed: false);
+      expect(log, ['redo']);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets('(m) Invert stands right of Area, off while it cannot be done', (
+    tester,
+  ) async {
+    final invert = find.byTooltip('Invert');
+    await pump(tester);
+    expect(dy(tester, invert), dy(tester, find.byType(Slider)));
+    expect(tester.getCenter(invert).dx, 390 - 8 - 24);
+    await pump(tester, width: 800);
+    expect(
+      tester.getCenter(find.byTooltip('Undo')) - tester.getCenter(invert),
+      const Offset(48, 0),
+    );
+    await tester.tap(invert);
+    expect(log, ['invert']);
+    await pump(tester, canInvert: false);
+    await tester.tap(invert, warnIfMissed: false);
+    expect(log, ['invert']);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('(j) About works while the object is looked for', (tester) async {
     await pump(tester, about: true, analysing: true);
@@ -106,7 +166,7 @@ void main() {
     await pump(tester, width: 320, about: true);
     expect(tester.takeException(), isNull);
     expect(
-      tester.getRect(find.byTooltip('Undo')).right,
+      tester.getRect(find.byTooltip('Redo')).right,
       lessThanOrEqualTo(320),
     );
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
@@ -143,6 +203,8 @@ void main() {
     await pump(tester, analysing: true);
     await tester.tap(find.text('Exclude'), warnIfMissed: false);
     await tester.tap(find.byTooltip('Undo'), warnIfMissed: false);
+    await tester.tap(find.byTooltip('Redo'), warnIfMissed: false);
+    await tester.tap(find.byTooltip('Invert'), warnIfMissed: false);
     await tester.drag(find.byType(Slider), const Offset(60, 0));
     await tester.tap(find.text('Save'), warnIfMissed: false);
     expect(log, isEmpty);

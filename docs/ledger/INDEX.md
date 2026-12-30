@@ -8,3 +8,4 @@ One line per round, newest last. See [../decision-records.md](../decision-record
 - 2026-12-28 — [feat/object-cutout](2026-12-28-feat-object-cutout.md) — 圖片檢視器長按摳出物件，可加選、排除、調整範圍、復原並存成透明 PNG；macOS 27 以 Vision 在本機執行，其他平台暫無反應；CI 與 release 升到 Flutter 3.47.7
 - 2026-12-29 — [feat/object-cutout-android](2026-12-29-feat-object-cutout-android.md) — Android 9 以上可長按摳圖（MediaPipe，獨立程序，GPU 逾時改 CPU）；第一次先徵求同意、可撤回；首頁 About cutout、授權頁、PRIVACY.md；發行檔只含 arm64 並檢查內容
 - 2026-12-29 — [fix/cutout-taps](2026-12-29-fix-cutout-taps.md) — 摳圖加點修正：圖片邊緣點得到、Android 上限 32 改 256、macOS 引擎最多 13 點、計算中的點擊排隊並轉圈、沒選進來會說明；手指兩側排除後背景仍會回來，移到套索那輪
+- 2026-12-30 — [feat/cutout-lasso](2026-12-30-feat-cutout-lasso.md) — 摳圖可單指畫圈加入或去掉一塊並貼齊附近的邊，新增 Redo 與 Invert；圈得離邊太遠時照畫的留著，往外找邊界試過兩種規則都沒通過沒看過的書，沒有採用

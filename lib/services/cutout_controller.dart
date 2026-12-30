@@ -7,12 +7,15 @@ import 'package:flutter/services.dart';
 import '../models/confidence_mask.dart';
 import '../models/cutout_selection.dart';
 import '../models/cutout_state.dart';
+import '../models/lasso_region.dart';
 import '../utils/cutout_mask.dart';
+import '../utils/lasso_fill.dart';
 import 'cutout_renderer.dart';
 import 'segmentation_engine.dart';
 
 /// Runs the cutout of one viewer: the long press that lifts an object, the
-/// points and the area that refine it, undo, and the finished PNG.
+/// points, the loops and the area that refine it, keeping the rest instead,
+/// undo and redo, and the finished PNG.
 class CutoutController extends ChangeNotifier {
   CutoutController({
     required SegmentationEngine engine,
@@ -35,6 +38,9 @@ class CutoutController extends ChangeNotifier {
 
   /// The picture being cut, while active.
   ui.Image? get picture => _picture;
+
+  /// [picture]'s pixels as the engine got them; loops snap to their edges.
+  CutoutPixels? _pixels;
 
   CutoutObject? _object;
 
@@ -80,16 +86,17 @@ class CutoutController extends ChangeNotifier {
       );
       final pixels = await _renderer.readPixels(picture);
       if (run != _run) return;
+      _pixels = pixels;
       await _engine.load(pixels.rgba, pixels.width, pixels.height);
       if (run != _run) return;
-      final found = await _find(selection);
+      final (:mask, :object) = await _find(selection);
       if (run != _run) {
-        found?.object.dispose();
+        object?.dispose();
         return;
       }
-      if (found != null) {
-        _object = found.object;
-        _set(CutoutState.lifted(found.step));
+      if (mask != null && object != null) {
+        _object = object;
+        _set(CutoutState.lifted(CutoutStep(selection: selection, mask: mask)));
         return;
       }
       notice = const CutoutNotice.notFound();
@@ -102,62 +109,149 @@ class CutoutController extends ChangeNotifier {
     _set(CutoutState.failure(notice));
   }
 
-  /// Points tapped but not added yet, the next one first.
-  final _tapped = <SelectionPoint>[];
+  /// How far a line may be off, in pixels on screen: a finger covers what it
+  /// goes round.
+  static const double _fingerOff = 15;
+
+  /// The same for a mouse or a pen.
+  static const double _drawnOff = 5;
+
+  /// The same in pixels of the picture: finer is noise, and coarser finds other
+  /// edges.
+  static const double _minBand = 3;
+  static const double _maxBand = 16;
+
+  /// Points tapped and loops drawn but not added yet, the next one first.
+  final _waiting = <Future<void> Function()>[];
 
   /// Adds [point] to the lifted object's selection, after the step that is
   /// being computed and the drag of the Area slider, if any.
   Future<void> tap(SelectionPoint point) async {
     if (_state.current == null) return;
-    _tapped.add(point);
-    await _addTapped();
+    _waiting.add(() => _add(point));
+    await _addWaiting();
   }
 
-  /// Adds the waiting points, unless a step is being computed or the slider is
-  /// dragged: those do it when done.
-  Future<void> _addTapped() async {
-    while (_tapped.isNotEmpty && !_state.busy && _dragged == null) {
-      await _add(_tapped.removeAt(0));
+  /// Adds the inside of [loop] to what is kept, or takes it away, in turn with
+  /// the taps. The loop is in fractions of the picture, which is [shown] pixels
+  /// large on screen. One drawn [byFinger] stands for the thing it goes round;
+  /// any other is moved onto the edges near it.
+  Future<void> lasso(
+    PointMode mode,
+    List<ui.Offset> loop, {
+    required ui.Size shown,
+    required bool byFinger,
+  }) async {
+    if (_state.current == null) return;
+    final drawn = [
+      for (final p in loop) ui.Offset(p.dx * shown.width, p.dy * shown.height),
+    ];
+    if (!isLoop(drawn)) {
+      _set(
+        _state.copyWith(
+          busy: _state.busy,
+          pressed: _state.pressed,
+          notice: const CutoutNotice.emptyLoop(),
+        ),
+      );
+      return;
+    }
+    final region = LassoRegion.of(mode, loop);
+    _waiting.add(() => _addRegion(region, shown.width, byFinger: byFinger));
+    await _addWaiting();
+  }
+
+  /// Adds the waiting points and loops, unless a step is being computed or the
+  /// slider is dragged: those do it when done.
+  Future<void> _addWaiting() async {
+    while (_waiting.isNotEmpty && !_state.busy && _dragged == null) {
+      await _waiting.removeAt(0)();
     }
   }
 
-  Future<void> _add(SelectionPoint point) async {
-    final current = _state.current!;
-    final run = ++_run;
-    _set(_state.copyWith(busy: true, pressed: point));
-    CutoutNotice notice;
-    try {
-      final found = await _find(
-        current.selection.addPoint(
-          point,
-          cutAfterInclude: _engine.traits.addTapCut,
-        ),
+  Future<void> _add(SelectionPoint point) => _refine(point, (current) async {
+    final based = current.selection.toBase(point);
+    final selection = current.selection.addPoint(
+      based,
+      cutAfterInclude: _engine.traits.addTapCut,
+    );
+    final (:mask, :object) = await _find(selection, probe: point);
+    if (_isTaken(point, based, selection, mask, object)) {
+      return (
+        step: mask == null
+            ? null
+            : CutoutStep(selection: selection, mask: mask),
+        object: object,
+        notice: const CutoutNotice.notFound(),
       );
+    }
+    // The marker would claim what the object does not show.
+    object?.dispose();
+    final area = current.selection.area;
+    return (
+      step: null,
+      object: null,
+      notice: CutoutNotice.notTaken(
+        point.mode,
+        areaLeft: point.mode == PointMode.include
+            ? area < CutoutSelection.maxArea
+            : area > CutoutSelection.minArea,
+      ),
+    );
+  });
+
+  Future<void> _addRegion(
+    LassoRegion drawn,
+    double shownWidth, {
+    required bool byFinger,
+  }) => _refine(drawn.marker, (current) async {
+    final pixels = _pixels!;
+    final loop = drawn.lines.single;
+    final scale = pixels.width / shownWidth;
+    final lines = byFinger
+        ? await _renderer.refine(pixels, loop, reach: _fingerOff * scale)
+        : [
+            await _renderer.snap(
+              pixels,
+              loop,
+              band: (_drawnOff * scale).clamp(_minBand, _maxBand),
+            ),
+          ];
+    final mode = current.selection.baseMode(drawn.mode);
+    final step = CutoutStep(
+      selection: current.selection.addRegion(LassoRegion.outlined(mode, lines)),
+      mask: current.mask,
+    );
+    return (
+      step: step,
+      object: await _cut(step.mask, step.selection),
+      notice: const CutoutNotice.notFound(),
+    );
+  });
+
+  /// Runs [work] on the current step, with a spinner at [at]. Its step is added
+  /// if it comes with an object; otherwise its notice is shown.
+  Future<void> _refine(
+    SelectionPoint at,
+    Future<({CutoutStep? step, CutoutObject? object, CutoutNotice notice})>
+    Function(CutoutStep current)
+    work,
+  ) async {
+    final run = ++_run;
+    CutoutNotice notice;
+    _set(_state.copyWith(busy: true, pressed: at));
+    try {
+      final done = await work(_state.current!);
+      final (:step, :object, notice: refused) = done;
       if (run != _run) {
-        found?.object.dispose();
+        object?.dispose();
         return;
       }
-      final including = point.mode == PointMode.include;
-      if (found != null) {
-        final (:step, :object) = found;
-        if (!including ||
-            takesIn(
-              step.mask,
-              point,
-              cut: step.selection.cut,
-              halfWidth: _engine.traits.halfWidth,
-            )) {
-          _replaceObject(object, _state.push(step));
-          return;
-        }
-        // The marker would claim what the object does not show.
-        object.dispose();
+      if (step != null && object != null) {
+        _replaceObject(object, _state.push(step));
+        return;
       }
-      notice = including
-          ? CutoutNotice.notIncluded(
-              largerAreaLeft: current.selection.area < CutoutSelection.maxArea,
-            )
-          : const CutoutNotice.notFound();
+      notice = refused;
     } catch (e) {
       if (run != _run) return;
       if (_isWithdrawn(e)) return close();
@@ -166,6 +260,30 @@ class CutoutController extends ChangeNotifier {
           : _failed(_reason(e));
     }
     _set(_state.copyWith(busy: false, notice: notice));
+  }
+
+  /// Whether [point], added to the engine's points as [based], did what the
+  /// user meant. Not checked for one that takes away from the object itself.
+  bool _isTaken(
+    SelectionPoint point,
+    SelectionPoint based,
+    CutoutSelection selection,
+    ConfidenceMask? mask,
+    CutoutObject? object,
+  ) {
+    if (based.mode == PointMode.include) {
+      return selection.isInRegion(based) ||
+          mask != null &&
+              takesIn(
+                mask,
+                based,
+                cut: selection.cut,
+                halfWidth: _engine.traits.halfWidth,
+              );
+    }
+    // A sure spot apart from the object is kept too, so the mask cannot tell.
+    final kept = point.mode == PointMode.include ? object?.probed : null;
+    return kept == null || kept >= 128;
   }
 
   bool _cutting = false;
@@ -218,7 +336,7 @@ class CutoutController extends ChangeNotifier {
     } finally {
       if (run == _run) _cutting = false;
     }
-    await _addTapped();
+    await _addWaiting();
   }
 
   /// The selection of the last cut that kept something in this drag.
@@ -238,10 +356,30 @@ class CutoutController extends ChangeNotifier {
 
   /// Takes back the last step.
   Future<void> undo() async {
-    if (!_state.canUndo || _dragged != null) return;
+    if (_state.canUndo) await _moveTo(_state.undo());
+  }
+
+  /// Brings back the step taken back last.
+  Future<void> redo() async {
+    if (_state.canRedo) await _moveTo(_state.redo());
+  }
+
+  /// Keeps what is left out now, and leaves out the rest: one step.
+  Future<void> invert() async {
+    final current = _state.current;
+    if (current == null || !_state.canInvert) return;
+    await _moveTo(
+      _state.push(
+        CutoutStep(selection: current.selection.invert(), mask: current.mask),
+      ),
+    );
+  }
+
+  /// Shows the current step of [target], unless it keeps nothing.
+  Future<void> _moveTo(CutoutState target) async {
+    if (_dragged != null) return;
     final run = ++_run;
-    final before = _state.undo();
-    final step = before.current!;
+    final step = target.current!;
     _set(_state.copyWith(busy: true));
     try {
       final object = await _cut(step.mask, step.selection);
@@ -249,12 +387,17 @@ class CutoutController extends ChangeNotifier {
         object?.dispose();
         return;
       }
-      _replaceObject(object ?? _object!, before);
+      if (object != null) {
+        _replaceObject(object, target);
+      } else {
+        const notice = CutoutNotice.notFound();
+        _set(_state.copyWith(busy: false, notice: notice));
+      }
     } catch (e) {
       if (run != _run) return;
       _set(_state.copyWith(busy: false, notice: _failed(_reason(e))));
     }
-    await _addTapped();
+    await _addWaiting();
   }
 
   /// Puts the object down and forgets the selection.
@@ -274,23 +417,30 @@ class CutoutController extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<({CutoutStep step, CutoutObject object})?> _find(
-    CutoutSelection selection,
-  ) async {
+  /// The engine's mask for [selection], and what it keeps; each null when there
+  /// is none.
+  Future<({ConfidenceMask? mask, CutoutObject? object})> _find(
+    CutoutSelection selection, {
+    SelectionPoint? probe,
+  }) async {
     final mask = await _engine.segment(selection.points);
-    if (mask == null) return null;
-    final step = CutoutStep(selection: selection, mask: mask);
-    final object = await _cut(mask, selection);
-    return object == null ? null : (step: step, object: object);
+    if (mask == null) return (mask: null, object: null);
+    return (mask: mask, object: await _cut(mask, selection, probe: probe));
   }
 
-  Future<CutoutObject?> _cut(ConfidenceMask mask, CutoutSelection selection) =>
-      _renderer.cut(
-        mask,
-        cut: selection.cut,
-        halfWidth: _engine.traits.halfWidth,
-        seeds: selection.included,
-      );
+  Future<CutoutObject?> _cut(
+    ConfidenceMask mask,
+    CutoutSelection selection, {
+    SelectionPoint? probe,
+  }) => _renderer.cut(
+    mask,
+    cut: selection.cut,
+    halfWidth: _engine.traits.halfWidth,
+    seeds: selection.included,
+    regions: selection.regions,
+    inverted: selection.inverted,
+    probe: probe,
+  );
 
   void _set(CutoutState state) {
     _state = state;
@@ -309,13 +459,14 @@ class CutoutController extends ChangeNotifier {
     _run++;
     _cutting = false;
     _wanted.clear();
-    _tapped.clear();
+    _waiting.clear();
     _dragged = null;
     _kept = null;
     final object = _object;
     final picture = _picture;
     _object = null;
     _picture = null;
+    _pixels = null;
     object?.dispose();
     picture?.dispose();
     unawaited(_engine.release());
