@@ -60,6 +60,47 @@ void main() {
       },
     );
 
+    test(
+      'a picture without a picture extension gets one from its content',
+      () async {
+        // The EPUB lists it as a picture; saved under its own name it could
+        // not be opened as one (`probe.terminal`). ruling: append, keep name.
+        final path = writeEpubFixture(
+          buildEpubBytes(
+            images: {
+              'images/probe.terminal': (
+                mediaType: 'image/png',
+                bytes: tinyPngBytes,
+              ),
+            },
+          ),
+          addTearDown: addTearDown,
+        );
+
+        final result = await repository.extractImages(path);
+
+        final byId = {for (final i in result.images!) i.id: i};
+        expect(byId['images/probe.terminal']?.name, 'probe.terminal.png');
+        expect(byId['images/probe.terminal']?.mimeType, 'image/png');
+      },
+    );
+
+    test('a picture extension is kept as it is', () async {
+      final path = writeEpubFixture(
+        buildEpubBytes(
+          images: {
+            'images/A.PNG': (mediaType: 'image/png', bytes: tinyPngBytes),
+          },
+        ),
+        addTearDown: addTearDown,
+      );
+
+      final result = await repository.extractImages(path);
+
+      expect(result.images!.single.name, 'A.PNG');
+      expect(result.images!.single.mimeType, 'image/png');
+    });
+
     test('does not pick up xhtml, css or font entries', () async {
       final path = writeEpubFixture(
         buildEpubBytes(

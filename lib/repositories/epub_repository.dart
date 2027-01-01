@@ -12,6 +12,7 @@ import '../models/extraction_result.dart';
 import '../utils/book_folder_name.dart';
 import '../utils/epub_metadata.dart';
 import '../utils/file_saver.dart';
+import '../utils/image_format.dart';
 
 /// Repository for handling EPUB file operations
 class EpubRepository {
@@ -175,12 +176,17 @@ class EpubRepository {
 
   /// Builds a [BookImage] from an EPUB manifest [href] and its raw bytes.
   BookImage _toBookImage(String href, List<int> bytes) {
+    final data = Uint8List.fromList(bytes);
     final name = href.split('/').last;
+    final mimeType = _getMimeType(name);
+    // A listed picture whose name says nothing of it (`probe.terminal`) gets
+    // the extension its content has, so it saves and opens as a picture.
+    final format = mimeType == _unknownType ? detectImageFormat(data) : null;
     return BookImage(
       id: href,
-      name: name,
-      mimeType: _getMimeType(name),
-      data: Uint8List.fromList(bytes),
+      name: format == null ? name : '$name${format.extension}',
+      mimeType: format?.mimeType ?? mimeType,
+      data: data,
     );
   }
 
@@ -210,7 +216,7 @@ class EpubRepository {
       case '.tiff':
         return 'image/tiff';
       default:
-        return 'application/octet-stream';
+        return _unknownType;
     }
   }
 }
@@ -296,6 +302,8 @@ const _emptyNavXhtml =
 /// Flutter decodes webp and bmp natively; avif, jxl and tiff are extracted and
 /// saved byte-for-byte but fall back to ImageGrid's broken-image placeholder in
 /// the preview grid, which is still better than dropping them entirely.
+const _unknownType = 'application/octet-stream';
+
 const _unclassifiedImageExtensions = <String>{
   '.webp',
   '.bmp',
