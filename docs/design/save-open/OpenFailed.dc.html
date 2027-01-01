@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>開檔失敗</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#a0cafd}a:hover{color:#d1e4ff}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 160px; box-sizing: border-box; background: #1d2024; color: #e1e2e8; font-family: Roboto, 'Noto Sans TC', system-ui, sans-serif; overflow: hidden">
+<nav aria-label="Actions" style="height: 80px; display: flex; align-items: center; padding: 0 8px 0 4px"><div style="flex-grow: 1"></div><button style="height: 40px; border: 0; border-radius: 20px; padding: 0 24px 0 16px; background: #a0cafd; color: #003258; font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><path d="M7 10l5 5 5-5"></path><path d="M5 20h14"></path></svg>Save</button></nav>
+<div role="status" style="position: absolute; left: 0; right: 0; bottom: 0; background: #f44336; color: #2e3135; font-size: 14px; line-height: 20px; padding: 14px 24px">Failed to open image: [reason]</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":160}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
