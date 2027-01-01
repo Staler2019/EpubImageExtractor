@@ -4,8 +4,6 @@ abi arm64-v8a
 permission android.permission.INTERNET
 permission android.permission.POST_NOTIFICATIONS
 permission android.permission.READ_EXTERNAL_STORAGE
-permission android.permission.READ_MEDIA_IMAGES
-permission android.permission.READ_MEDIA_VISUAL_USER_SELECTED
 permission android.permission.REQUEST_INSTALL_PACKAGES
 permission android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION
 permission android.permission.WRITE_EXTERNAL_STORAGE
