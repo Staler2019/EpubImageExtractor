@@ -2,13 +2,9 @@
     xmlns:tools="http://schemas.android.com/tools">
     <!-- MediaPipe asks for API 28; the cutout stays off below it -->
     <uses-sdk tools:overrideLibrary="com.google.mediapipe.tasks.vision,com.google.mediapipe.tasks.core" />
-    <!-- Storage permissions for reading and writing files -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-    <!-- For Android 13+ (API level 33+) -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <!-- For Android 14+ (API level 34+) -->
-    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <!-- Saving pictures on Android 7–9; from 10 on MediaStore needs no permission for the app's own -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- In-app updater: GitHub release check and APK download -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- In-app updater: install the downloaded update via PackageInstaller -->

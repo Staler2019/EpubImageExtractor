@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../models/book_model.dart';
 import '../models/extraction_result.dart';
+import '../models/saved_images.dart';
 import '../providers/cutout_providers.dart';
 import '../providers/epub_providers.dart';
 import '../providers/gallery_zoom_provider.dart';
@@ -122,6 +123,7 @@ class HomeScreen extends HookConsumerWidget {
                     openColumns: phoneColumnLevels[level],
                     onLevelChanged: setLevel,
                     cacheImageWidth: Responsive.imageCacheWidth(context),
+                    bookTitle: selectedEpub?.title ?? '',
                     repository: repository,
                     shownIndex: shown.value,
                     splitEnabled: split,
@@ -158,6 +160,7 @@ class HomeScreen extends HookConsumerWidget {
                 repository: repository,
                 gridProbe: gridProbe,
                 segmentationEngine: segmentationEngine,
+                bookTitle: selectedEpub?.title ?? '',
               ),
             ),
         ],
@@ -465,19 +468,53 @@ class HomeScreen extends HookConsumerWidget {
   static Future<void> _onSaveAll(BuildContext context, WidgetRef ref) async {
     await ref.read(epubProvider.notifier).saveImages();
     if (!context.mounted) return;
-    final outputPath = ref.read(outputPathProvider);
-    if (outputPath != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('All images saved to $outputPath'),
-          duration: const Duration(seconds: 5),
-          // With an action it would otherwise stay, over the bar's buttons.
-          persist: false,
-          action: SnackBarAction(label: 'OK', onPressed: () {}),
-        ),
+    final messenger = ScaffoldMessenger.of(context);
+    final state = ref.read(epubProvider);
+    final error = state.saveError;
+    if (error != null) {
+      _sayError(messenger, error);
+      return;
+    }
+    final saved = ref.read(lastSaveProvider);
+    if (saved is! SavedFolder) return;
+    final launcher = ref.read(fileLauncherProvider);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('${_images(saved.count)} · ${saved.folder}'),
+        duration: const Duration(seconds: 5),
+        // With an action it would otherwise stay, over the bar's buttons.
+        persist: false,
+        action: launcher.canOpenSaved(saved)
+            ? SnackBarAction(
+                label: 'Open',
+                onPressed: () async {
+                  if (!await launcher.open(saved)) {
+                    _sayError(
+                      messenger,
+                      'Failed to open image: no app could open it',
+                    );
+                  }
+                },
+              )
+            : null,
+      ),
+    );
+    if (saved.skipped > 0) {
+      _sayError(
+        messenger,
+        'Failed to save ${_images(saved.skipped)}: ${saved.firstReason}',
       );
     }
   }
+
+  static void _sayError(ScaffoldMessengerState messenger, String message) =>
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 4),
+        ),
+      );
 }
 
 /// Phone layout — a stacked single column whose book-info header collapses to a
@@ -791,3 +828,5 @@ class _MenuOption extends StatelessWidget {
     );
   }
 }
+
+String _images(int n) => n == 1 ? '1 image' : '$n images';

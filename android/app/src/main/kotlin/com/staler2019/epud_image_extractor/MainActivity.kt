@@ -17,6 +17,7 @@ class MainActivity : FlutterActivity() {
     private var pendingFilePath: String? = null
     private var fileOpenerMethodChannel: MethodChannel? = null
     private var segmentationChannel: SegmentationChannel? = null
+    private var galleryChannel: GalleryChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -49,6 +50,8 @@ class MainActivity : FlutterActivity() {
         }
 
         ApkInstallerChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        FileLauncherChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        galleryChannel = GalleryChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         segmentationChannel =
             SegmentationChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }
@@ -56,7 +59,18 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         segmentationChannel?.dispose()
         segmentationChannel = null
+        galleryChannel?.dispose()
+        galleryChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (galleryChannel?.onRequestPermissionsResult(requestCode, grantResults) == true) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

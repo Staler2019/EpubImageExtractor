@@ -9,8 +9,10 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/book_model.dart';
 import '../models/extraction_result.dart';
+import '../utils/book_folder_name.dart';
 import '../utils/epub_metadata.dart';
 import '../utils/file_saver.dart';
+import '../utils/image_format.dart';
 
 /// Repository for handling EPUB file operations
 class EpubRepository {
@@ -69,21 +71,29 @@ class EpubRepository {
 
       // epub_parser only routes gif/jpeg/png/svg into Content.Images; anything
       // else (notably image/webp) is classified as OTHER and only reachable via
-      // Content.AllFiles. The extension whitelist is what separates images from
-      // html/css/font entries here: EpubByteContentFileRef is not exported by
-      // the package, so it cannot be named in a type test.
+      // Content.AllFiles. A picture extension, or a manifest `image/` type,
+      // separates images from html/css/font entries here:
+      // EpubByteContentFileRef is not exported by the package, so it cannot be
+      // named in a type test.
       final allFiles = content?.AllFiles;
       if (allFiles != null) {
         for (final entry in allFiles.entries) {
           if (classifiedImages?.containsKey(entry.key) ?? false) continue;
-          if (!_unclassifiedImageExtensions.contains(
+          final byExtension = _unclassifiedImageExtensions.contains(
             path.extension(entry.key).toLowerCase(),
-          )) {
+          );
+          final listedAsImage =
+              entry.value.ContentMimeType?.toLowerCase().startsWith('image/') ??
+              false;
+          if (!byExtension && !listedAsImage) continue;
+          final bytes = await entry.value.readContentAsBytes();
+          // Listed as a picture but named as none: kept only when its content
+          // is one, and then named by it (`cover` → `cover.webp`).
+          if (!byExtension &&
+              detectImageFormat(Uint8List.fromList(bytes)) == null) {
             continue;
           }
-          images.add(
-            _toBookImage(entry.key, await entry.value.readContentAsBytes()),
-          );
+          images.add(_toBookImage(entry.key, bytes));
         }
       }
 
@@ -105,18 +115,7 @@ class EpubRepository {
     String? customDirectoryPath,
   }) async {
     try {
-      // Create a directory for the book
-      // Sanitize the title to create a valid directory name while preserving non-ASCII characters
-      final sanitizedTitle = bookTitle
-          .replaceAll(
-            RegExp(r'[\\/:*?"<>|]+'),
-            '_',
-          ) // Replace only invalid file system characters
-          .trim();
-      // .replaceAll(RegExp(r'\s+'), '_');           // Replace spaces with underscores
-
-      // If the sanitized title is empty or still problematic, use a default name
-      final dirName = sanitizedTitle.isEmpty ? 'Untitled_Book' : sanitizedTitle;
+      final dirName = bookFolderName(bookTitle);
 
       Directory outputDir;
 
@@ -184,13 +183,19 @@ class EpubRepository {
   }
 
   /// Builds a [BookImage] from an EPUB manifest [href] and its raw bytes.
+  // ruling: docs/records/2027-01-01-picture-name-from-content.md
   BookImage _toBookImage(String href, List<int> bytes) {
+    final data = Uint8List.fromList(bytes);
     final name = href.split('/').last;
+    final mimeType = _getMimeType(name);
+    // A listed picture whose name says nothing of it (`probe.terminal`) gets
+    // the extension its content has, so it saves and opens as a picture.
+    final format = mimeType == _unknownType ? detectImageFormat(data) : null;
     return BookImage(
       id: href,
-      name: name,
-      mimeType: _getMimeType(name),
-      data: Uint8List.fromList(bytes),
+      name: format == null ? name : '$name${format.extension}',
+      mimeType: format?.mimeType ?? mimeType,
+      data: data,
     );
   }
 
@@ -220,7 +225,7 @@ class EpubRepository {
       case '.tiff':
         return 'image/tiff';
       default:
-        return 'application/octet-stream';
+        return _unknownType;
     }
   }
 }
@@ -306,6 +311,8 @@ const _emptyNavXhtml =
 /// Flutter decodes webp and bmp natively; avif, jxl and tiff are extracted and
 /// saved byte-for-byte but fall back to ImageGrid's broken-image placeholder in
 /// the preview grid, which is still better than dropping them entirely.
+const _unknownType = 'application/octet-stream';
+
 const _unclassifiedImageExtensions = <String>{
   '.webp',
   '.bmp',
