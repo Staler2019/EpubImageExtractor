@@ -475,7 +475,7 @@ class HomeScreen extends HookConsumerWidget {
       _sayError(messenger, error);
       return;
     }
-    final saved = state.lastSave;
+    final saved = ref.read(lastSaveProvider);
     if (saved is! SavedFolder) return;
     final launcher = ref.read(fileLauncherProvider);
     messenger.showSnackBar(
