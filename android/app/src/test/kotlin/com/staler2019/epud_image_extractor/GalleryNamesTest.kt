@@ -4,7 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class GalleryNamesTest {
     @Test
@@ -80,5 +83,27 @@ class GalleryNamesTest {
         for (name in listOf("a.terminal", "a.html", "a", "a.png.exe", ".png")) {
             assertNull(name, GalleryNames.imageMime(name))
         }
+    }
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @Test
+    fun `a file in the book folder stays inside the app folder`() {
+        val root = File(folder.root, "EpubImageExtractor")
+        assertTrue(GalleryNames.isInside(root, File(root, "Book/1.jpg")))
+    }
+
+    @Test
+    fun `a path that climbs out, or is the root itself, is not inside`() {
+        val root = File(folder.root, "EpubImageExtractor")
+        assertFalse(GalleryNames.isInside(root, File(root, "../DCIM/1.jpg")))
+        assertFalse(GalleryNames.isInside(root, File(folder.root, "EpubImageExtractor-x/1.jpg")))
+        assertFalse(GalleryNames.isInside(root, root))
+    }
+
+    @Test
+    fun `the relative path names the book folder under Pictures`() {
+        assertEquals("Pictures/EpubImageExtractor/Book/", GalleryNames.relativePath("Book"))
     }
 }

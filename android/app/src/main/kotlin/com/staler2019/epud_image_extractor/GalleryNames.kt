@@ -1,5 +1,6 @@
 package com.staler2019.epud_image_extractor
 
+import java.io.File
 import java.util.Locale
 
 /**
@@ -10,6 +11,16 @@ import java.util.Locale
  */
 object GalleryNames {
     private const val MAX_BYTES = 255
+
+    /** The app's folder under the shared Pictures folder. */
+    const val APP_FOLDER = "EpubImageExtractor"
+
+    /** MediaStore's `RELATIVE_PATH` of [book]'s folder. */
+    fun relativePath(book: String): String = "Pictures/$APP_FOLDER/$book/"
+
+    /** Whether [file] resolves to somewhere below [root], links and `..` followed. */
+    fun isInside(root: File, file: File): Boolean =
+        file.canonicalPath.startsWith(root.canonicalPath + File.separator)
 
     private val mimes = mapOf(
         "png" to "image/png",
