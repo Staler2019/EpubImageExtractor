@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,8 +8,11 @@ import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/models/extraction_result.dart';
 import 'package:epud_image_extractor/models/saved_images.dart';
 import 'package:epud_image_extractor/providers/epub_providers.dart';
+import 'package:epud_image_extractor/repositories/epub_repository.dart';
 import 'package:epud_image_extractor/screens/home_screen.dart';
+import 'package:epud_image_extractor/screens/image_viewer_screen.dart';
 import 'package:epud_image_extractor/services/file_launcher.dart';
+import 'package:epud_image_extractor/services/image_saver.dart';
 import 'package:epud_image_extractor/widgets/image_grid.dart';
 
 final _images = [
@@ -183,4 +185,122 @@ void main() {
     await saveAll(tester, (s) => s, launcher: _Launcher());
     expect(find.byType(SnackBar), findsNothing);
   });
+
+  // Android names the saved pictures' folder after the book.
+  for (final size in const [Size(390, 844), Size(1280, 800)]) {
+    testWidgets('the viewer knows the book title at $size', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [epubProvider.overrideWith(() => _Book((s) => s))],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(ImageGrid),
+              matching: find.byType(Image),
+            )
+            .first,
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      final viewer = tester.widget<ImageViewerScreen>(
+        find.byType(ImageViewerScreen),
+      );
+      expect(viewer.bookTitle, 'Book');
+    });
+  }
+
+  testWidgets('on Android Save All asks nothing and Open shows the folder', (
+    tester,
+  ) async {
+    const channel = MethodChannel(
+      'com.staler2019.epud_image_extractor/gallery',
+    );
+    final sent = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      final name = (call.arguments as Map)['name'] as String;
+      sent.add(name);
+      return {
+        'ref': 'content://media/external/images/media/${sent.length}',
+        'name': name,
+      };
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final launched = <Uri>[];
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var picks = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          epubProvider.overrideWith(_Loaded.new),
+          imageSaverProvider.overrideWithValue(
+            ImageSaver.forPlatform(
+              pickDirectory: () async {
+                picks++;
+                return null;
+              },
+              repository: EpubRepository(),
+              isAndroid: true,
+            ),
+          ),
+          fileLauncherProvider.overrideWithValue(
+            UrlLauncherFileLauncher(
+              launch: (uri) async {
+                launched.add(uri);
+                return true;
+              },
+              isAndroid: true,
+              isMacOS: false,
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: HomeScreen()),
+      ),
+    );
+    await tester.tap(find.text('Save All'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 750));
+
+    expect(picks, 0);
+    expect(sent, ['i1.jpg', 'i2.jpg', 'i3.jpg']);
+    expect(find.text('3 images · My_ Book'), findsOneWidget);
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    expect(launched, [
+      Uri.parse(
+        'content://com.android.externalstorage.documents/document/'
+        'primary%3APictures%2FEpubImageExtractor%2FMy_%20Book',
+      ),
+    ]);
+  });
+}
+
+/// A loaded book whose Save All runs the real provider code.
+class _Loaded extends EpubNotifier {
+  @override
+  EpubState build() => EpubState(
+    selectedBook: BookModel(
+      title: 'My: Book',
+      author: 'A',
+      filePath: '/x.epub',
+    ),
+    extraction: ExtractionResult.success(images: _images),
+  );
 }

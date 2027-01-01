@@ -28,10 +28,14 @@ class ImageViewerOverlay extends StatefulWidget {
     this.directorySelector = const FilePickerDirectorySelector(),
     this.gridProbe,
     this.segmentationEngine = const UnsupportedSegmentationEngine(),
+    this.bookTitle = '',
   });
 
   /// Pictures the viewer pages through.
   final List<BookImage> images;
+
+  /// The book the pictures come from, which names their saved folder.
+  final String bookTitle;
 
   /// Index of the shown picture, or null when nothing is shown.
   final int? shownIndex;
@@ -176,6 +180,7 @@ class _ImageViewerOverlayState extends State<ImageViewerOverlay>
                 probe: _pictureProbe,
                 hidePicture: flying,
                 segmentationEngine: widget.segmentationEngine,
+                bookTitle: widget.bookTitle,
                 onIndexChanged: (i) {
                   _index = i;
                   widget.onIndexChanged(i);

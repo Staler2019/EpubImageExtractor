@@ -58,8 +58,26 @@ void main() {
         keepBoth: keepBoth,
       );
 
-  test('the factory picks a folder on every platform for now', () {
-    expect(saver(), isA<PickedFolderImageSaver>());
+  test('the factory picks a folder off Android', () {
+    expect(
+      ImageSaver.forPlatform(
+        pickDirectory: pick,
+        repository: EpubRepository(),
+        isAndroid: false,
+      ),
+      isA<PickedFolderImageSaver>(),
+    );
+  });
+
+  test('the factory saves to the gallery on Android', () {
+    expect(
+      ImageSaver.forPlatform(
+        pickDirectory: pick,
+        repository: EpubRepository(),
+        isAndroid: true,
+      ),
+      isA<GalleryImageSaver>(),
+    );
   });
 
   group('PickedFolderImageSaver.saveOne', () {
@@ -176,5 +194,226 @@ void main() {
         ),
       );
     });
+  });
+
+  group('GalleryImageSaver', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel(
+      'com.staler2019.epud_image_extractor/gallery',
+    );
+    late List<MethodCall> calls;
+    late Object? Function(MethodCall call) reply;
+    var nextId = 0;
+
+    setUp(() {
+      calls = [];
+      nextId = 0;
+      reply = (call) => {
+        'ref': 'content://media/external/images/media/${++nextId}',
+        'name': (call.arguments as Map)['name'],
+      };
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            return reply(call);
+          });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    ImageSaver gallery() => ImageSaver.forPlatform(
+      pickDirectory: pick,
+      repository: EpubRepository(),
+      isAndroid: true,
+    );
+
+    Map<Object?, Object?> args(int i) => calls[i].arguments as Map;
+
+    test('saveOne sends one picture under the clean book name', () async {
+      reply = (_) => {
+        'ref': 'content://media/external/images/media/5',
+        'name': 'a-cutout-2.png',
+      };
+      final saved =
+          await gallery().saveOne(
+                book: 'My: Book',
+                name: 'a-cutout.png',
+                mimeType: 'image/png',
+                data: Future.value(Uint8List.fromList([7])),
+                keepBoth: true,
+              )
+              as SavedOne;
+      expect(calls.single.method, 'save');
+      expect(args(0)['book'], 'My_ Book');
+      expect(args(0)['name'], 'a-cutout.png');
+      expect(args(0)['bytes'], [7]);
+      expect(args(0)['keepBoth'], true);
+      expect(saved.ref, 'content://media/external/images/media/5');
+      expect(saved.name, 'a-cutout-2.png');
+      expect(picks, 0);
+    });
+
+    test(
+      'saveOne turns a refused permission into SavePermissionDenied',
+      () async {
+        reply = (_) => throw PlatformException(code: 'permission_denied');
+        await expectLater(
+          gallery().saveOne(
+            book: 'Book',
+            name: 'a.png',
+            mimeType: 'image/png',
+            data: Future.value(Uint8List(0)),
+          ),
+          throwsA(isA<SavePermissionDenied>()),
+        );
+      },
+    );
+
+    test('saveOne while a prompt is open is a cancel', () async {
+      reply = (_) => throw PlatformException(code: 'busy');
+      expect(
+        await gallery().saveOne(
+          book: 'Book',
+          name: 'a.png',
+          mimeType: 'image/png',
+          data: Future.value(Uint8List(0)),
+        ),
+        isNull,
+      );
+    });
+
+    test('saveOne reports any other failure with its reason', () async {
+      reply = (_) =>
+          throw PlatformException(code: 'failed', message: 'disk full');
+      await expectLater(
+        gallery().saveOne(
+          book: 'Book',
+          name: 'a.png',
+          mimeType: 'image/png',
+          data: Future.value(Uint8List(0)),
+        ),
+        throwsA(
+          isA<SaveFailed>().having((e) => e.message, 'message', 'disk full'),
+        ),
+      );
+    });
+
+    test(
+      'saveAll sends each picture, replacing, and names the folder',
+      () async {
+        final saved =
+            await gallery().saveAll(
+                  book: 'My: Book',
+                  images: [_image('1.jpg'), _image('2.jpg')],
+                  directoryPath: '/ignored',
+                )
+                as SavedFolder;
+        expect(calls.map((c) => (c.arguments as Map)['name']), [
+          '1.jpg',
+          '2.jpg',
+        ]);
+        expect(
+          calls.every((c) => (c.arguments as Map)['keepBoth'] == false),
+          isTrue,
+        );
+        expect(
+          calls.every((c) => (c.arguments as Map)['book'] == 'My_ Book'),
+          isTrue,
+        );
+        expect(saved.folderRef, 'Pictures/EpubImageExtractor/My_ Book');
+        expect(saved.firstRef, 'content://media/external/images/media/1');
+        expect(saved.folder, 'My_ Book');
+        expect(saved.count, 2);
+        expect(saved.skipped, 0);
+        expect(saved.extraction, isNull);
+        expect(picks, 0);
+      },
+    );
+
+    test(
+      'a picture that fails is skipped and counted, the rest go on',
+      () async {
+        reply = (call) {
+          final name = (call.arguments as Map)['name'];
+          if (name != '2.jpg') {
+            throw PlatformException(code: 'invalid', message: 'not a picture');
+          }
+          return {
+            'ref': 'content://media/external/images/media/9',
+            'name': name,
+          };
+        };
+        final saved =
+            await gallery().saveAll(
+                  book: 'Book',
+                  images: [_image('1.x'), _image('2.jpg'), _image('3.y')],
+                )
+                as SavedFolder;
+        expect(calls, hasLength(3));
+        expect(saved.count, 1);
+        expect(saved.skipped, 2);
+        expect(saved.firstReason, 'not a picture');
+        expect(saved.firstRef, 'content://media/external/images/media/9');
+      },
+    );
+
+    test(
+      'when every picture fails, the save fails with the first reason',
+      () async {
+        reply = (_) =>
+            throw PlatformException(code: 'failed', message: 'disk full');
+        await expectLater(
+          gallery().saveAll(
+            book: 'Book',
+            images: [_image('1.jpg'), _image('2.jpg')],
+          ),
+          throwsA(
+            isA<SaveFailed>().having(
+              (e) => e.message,
+              'message',
+              'Failed to save images: disk full',
+            ),
+          ),
+        );
+      },
+    );
+
+    test('a refused permission stops Save All', () async {
+      reply = (_) => throw PlatformException(code: 'permission_denied');
+      await expectLater(
+        gallery().saveAll(
+          book: 'Book',
+          images: [_image('1.jpg'), _image('2.jpg')],
+        ),
+        throwsA(isA<SavePermissionDenied>()),
+      );
+      expect(calls, hasLength(1));
+    });
+
+    test(
+      'an open prompt stops Save All like a cancel, counting nothing',
+      () async {
+        reply = (call) {
+          if ((call.arguments as Map)['name'] == '2.jpg') {
+            throw PlatformException(code: 'busy');
+          }
+          return {
+            'ref': 'content://media/external/images/media/1',
+            'name': '1.jpg',
+          };
+        };
+        expect(
+          await gallery().saveAll(
+            book: 'Book',
+            images: [_image('1.jpg'), _image('2.jpg'), _image('3.jpg')],
+          ),
+          isNull,
+        );
+        expect(calls, hasLength(2));
+      },
+    );
   });
 }

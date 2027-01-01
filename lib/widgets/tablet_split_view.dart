@@ -45,10 +45,14 @@ class TabletSplitView extends StatefulWidget {
     this.directorySelector = const FilePickerDirectorySelector(),
     this.gridProbe,
     this.segmentationEngine = const UnsupportedSegmentationEngine(),
+    this.bookTitle = '',
   });
 
   /// Title shown in the title row while the split view is closed.
   final String title;
+
+  /// The book the pictures come from, which names their saved folder.
+  final String bookTitle;
 
   /// Sidebar content, laid out at [sidebarWidth].
   final Widget sidebar;
@@ -405,6 +409,7 @@ class _TabletSplitViewState extends State<TabletSplitView>
               },
               directorySelector: widget.directorySelector,
               repository: widget.repository,
+              bookTitle: widget.bookTitle,
             ),
           ),
         if (open != null && images != null)
