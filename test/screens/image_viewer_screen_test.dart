@@ -527,16 +527,20 @@ void main() {
   });
 
   group('save', () {
-    testWidgets('Save writes the current picture and reports the path', (
-      tester,
-    ) async {
+    testWidgets('Save writes the current picture and names it', (tester) async {
       fakeRepo.saved.clear();
       await openViewer(tester);
       await tester.tap(find.text('Save'));
       await tester.pump();
       await tester.pump();
       expect(fakeRepo.saved, ['test_image1.jpg']);
-      expect(find.text('Image saved to /out/test_image1.jpg'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text('test_image1.jpg'),
+        ),
+        findsOneWidget,
+      );
     });
   });
 

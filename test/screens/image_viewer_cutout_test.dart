@@ -1535,7 +1535,10 @@ void main() {
       expect(corner, (255, 0));
       await until(tester, () => isLifted(tester));
       expect(
-        find.text('Image saved to ${dir.path}/a-cutout-2.png'),
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text('a-cutout-2.png'),
+        ),
         findsOneWidget,
       );
       await messageGone(tester);

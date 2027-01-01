@@ -12,13 +12,15 @@ import 'package:path/path.dart' as path;
 import '../models/book_model.dart';
 import '../models/cutout_selection.dart';
 import '../models/cutout_state.dart';
+import '../models/saved_images.dart';
 import '../models/segmentation_consent.dart';
 import '../repositories/epub_repository.dart';
 import '../services/cutout_controller.dart';
 import '../services/directory_selector.dart';
+import '../services/file_launcher.dart';
+import '../services/image_saver.dart';
 import '../services/segmentation_engine.dart';
 import '../utils/cutout_hit.dart';
-import '../utils/file_saver.dart';
 import '../utils/hero_rect.dart';
 import '../utils/lasso_fill.dart';
 import '../utils/viewer_gesture_logic.dart';
@@ -68,12 +70,25 @@ class ImageViewerScreen extends StatefulWidget {
     this.probe,
     this.hidePicture = false,
     this.segmentationEngine = const UnsupportedSegmentationEngine(),
+    this.bookTitle = '',
+    this.imageSaver,
+    this.fileLauncher,
   });
 
   final List<BookImage> images;
   final int initialIndex;
   final DirectorySelector directorySelector;
   final EpubRepository repository;
+
+  /// The book the pictures come from, which names their folder.
+  final String bookTitle;
+
+  /// Writes Save and the cutout's Save; null → this platform's, asking
+  /// [directorySelector] for a folder where it needs one.
+  final ImageSaver? imageSaver;
+
+  /// Opens a saved picture from the message; null → this platform's.
+  final FileLauncher? fileLauncher;
 
   /// Called on every picture change.
   final ValueChanged<int>? onIndexChanged;
@@ -155,6 +170,15 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
   /// The viewer's own messenger: messages of an outer one would lie behind a
   /// full-screen viewer.
   final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  late final ImageSaver _saver =
+      widget.imageSaver ??
+      ImageSaver.forPlatform(
+        pickDirectory: () => widget.directorySelector.selectDirectory(context),
+        repository: widget.repository,
+      );
+  late final FileLauncher _launcher =
+      widget.fileLauncher ?? UrlLauncherFileLauncher();
 
   // cutout: the long press is timed from the raw pointers too, for the same
   // reason as the tap
@@ -1146,7 +1170,11 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
             FilledButton.icon(
               icon: const Icon(Icons.save_alt, size: 18),
               label: const Text('Save'),
-              onPressed: () => _saveImage(image),
+              onPressed: () => _saveImage(
+                name: image.name,
+                mimeType: image.mimeType,
+                data: Future.value(image.data),
+              ),
             ),
           ],
         ),
@@ -1173,7 +1201,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     );
   }
 
-  /// Saves the lifted object as `<picture>-cutout.png`.
+  /// Saves the lifted object as `<picture>-cutout.png`, beside any earlier one.
   Future<void> _saveCutout() async {
     // Starts from what is lifted now, while the directory is being picked.
     final png = _cutout.encodePng()..ignore();
@@ -1181,58 +1209,67 @@ class _ImageViewerScreenState extends State<ImageViewerScreen>
     final base = path.basenameWithoutExtension(image.name);
     setState(() => _savingCutout = true);
     await _saveImage(
-      image,
-      inDirectory: (dir) async {
-        final name = availableFileName(dir, '$base-cutout.png');
-        return BookImage(
-          id: name,
-          name: name,
-          mimeType: 'image/png',
-          data: await png,
-        );
-      },
+      name: '$base-cutout.png',
+      mimeType: 'image/png',
+      data: png,
+      keepBoth: true,
     );
     if (mounted) setState(() => _savingCutout = false);
   }
 
-  /// Asks for a directory and saves [image] there, or what [inDirectory] makes
-  /// for the chosen one.
-  Future<void> _saveImage(
-    BookImage image, {
-    Future<BookImage> Function(String directoryPath)? inDirectory,
+  /// Saves a picture and names it in a message that can open it.
+  Future<void> _saveImage({
+    required String name,
+    required String mimeType,
+    required Future<Uint8List> data,
+    bool keepBoth = false,
   }) async {
-    String? dirPath;
+    final SavedImages? saved;
     try {
-      dirPath = await widget.directorySelector.selectDirectory(context);
-    } on PlatformException catch (e) {
-      _showError('Unable to open directory picker: ${e.message ?? e.code}');
-      return;
-    } catch (e) {
-      _showError('Unexpected error selecting directory: $e');
-      return;
-    }
-
-    if (dirPath == null || dirPath.isEmpty) return;
-
-    try {
-      final savedPath = await widget.repository.saveImage(
-        await inDirectory?.call(dirPath) ?? image,
-        dirPath,
+      saved = await _saver.saveOne(
+        book: widget.bookTitle,
+        name: name,
+        mimeType: mimeType,
+        data: data,
+        keepBoth: keepBoth,
       );
-      if (!mounted) return;
-      _messenger.currentState?.showSnackBar(
-        SnackBar(
-          content: Text('Image saved to $savedPath'),
-          duration: const Duration(seconds: 3),
-          // With an action it would otherwise stay, over the bars' buttons.
-          persist: false,
-          action: SnackBarAction(label: 'OK', onPressed: () {}),
-        ),
+    } on DirectoryPickFailed catch (e) {
+      final error = e.error;
+      _showError(
+        error is PlatformException
+            ? 'Unable to open directory picker: ${error.message ?? error.code}'
+            : 'Unexpected error selecting directory: $error',
       );
+      return;
+    } on SavePermissionDenied {
+      _showError('Failed to save image: permission denied');
+      return;
     } on FileSystemException catch (e) {
       _showError('Failed to save image: ${e.osError?.message ?? e.message}');
+      return;
     } catch (e) {
       _showError('Failed to save image: $e');
+      return;
+    }
+    if (saved is! SavedOne || !mounted) return;
+    final SavedOne one = saved;
+    final canOpen = _launcher.canOpenSaved(one) && canOpenName(one.name);
+    _messenger.currentState?.showSnackBar(
+      SnackBar(
+        content: Text(one.name),
+        duration: const Duration(seconds: 3),
+        // With an action it would otherwise stay, over the bars' buttons.
+        persist: false,
+        action: canOpen
+            ? SnackBarAction(label: 'Open', onPressed: () => _open(one))
+            : null,
+      ),
+    );
+  }
+
+  Future<void> _open(SavedImages saved) async {
+    if (!await _launcher.open(saved)) {
+      _showError('Failed to open image: no app could open it');
     }
   }
 }

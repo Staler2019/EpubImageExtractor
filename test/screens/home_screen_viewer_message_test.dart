@@ -81,7 +81,10 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Image saved to /out/i1.jpg').hitTestable(),
+      (find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.text('i1.jpg'),
+      )).hitTestable(),
       findsOneWidget,
     );
     // It covers the bars, so it leaves by itself.
