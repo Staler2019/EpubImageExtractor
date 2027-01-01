@@ -480,7 +480,7 @@ class HomeScreen extends HookConsumerWidget {
     final launcher = ref.read(fileLauncherProvider);
     messenger.showSnackBar(
       SnackBar(
-        content: Text('${saved.count} images · ${saved.folder}'),
+        content: Text('${_images(saved.count)} · ${saved.folder}'),
         duration: const Duration(seconds: 5),
         // With an action it would otherwise stay, over the bar's buttons.
         persist: false,
@@ -502,7 +502,7 @@ class HomeScreen extends HookConsumerWidget {
     if (saved.skipped > 0) {
       _sayError(
         messenger,
-        'Failed to save ${saved.skipped} images: ${saved.firstReason}',
+        'Failed to save ${_images(saved.skipped)}: ${saved.firstReason}',
       );
     }
   }
@@ -828,3 +828,5 @@ class _MenuOption extends StatelessWidget {
     );
   }
 }
+
+String _images(int n) => n == 1 ? '1 image' : '$n images';

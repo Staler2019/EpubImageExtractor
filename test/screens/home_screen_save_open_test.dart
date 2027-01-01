@@ -153,11 +153,31 @@ void main() {
       (s) => s.copyWith(lastSave: partial),
       launcher: _Launcher(),
     );
-    expect(find.text('1 images · Book'), findsOneWidget);
+    expect(find.text('1 image · Book'), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
     await tester.pump(const Duration(milliseconds: 750));
     expect(find.text('Failed to save 2 images: invalid name'), findsOneWidget);
     expect(shown(tester).backgroundColor, Colors.red);
+  });
+
+  testWidgets('one skipped picture is counted in the singular', (tester) async {
+    const partial = SavedImages.folder(
+      folderRef: '/out/Book',
+      firstRef: '/out/Book/i1.jpg',
+      folder: 'Book',
+      count: 2,
+      skipped: 1,
+      firstReason: 'invalid name',
+    );
+    await saveAll(
+      tester,
+      (s) => s.copyWith(lastSave: partial),
+      launcher: _Launcher(),
+    );
+    expect(find.text('2 images · Book'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(milliseconds: 750));
+    expect(find.text('Failed to save 1 image: invalid name'), findsOneWidget);
   });
 
   testWidgets('a refused permission is red and the pictures stay', (
