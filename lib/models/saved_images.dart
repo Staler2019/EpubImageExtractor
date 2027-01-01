@@ -8,8 +8,11 @@ sealed class SavedImages {
   const SavedImages();
 
   /// One picture, as the viewer's Save and the cutout's Save write it.
-  const factory SavedImages.one({required String ref, required String name}) =
-      SavedOne;
+  const factory SavedImages.one({
+    required String ref,
+    required String name,
+    String? folderRef,
+  }) = SavedOne;
 
   /// A whole book, as Save All writes it.
   const factory SavedImages.folder({
@@ -24,9 +27,12 @@ sealed class SavedImages {
 }
 
 final class SavedOne extends SavedImages {
-  const SavedOne({required this.ref, required this.name});
+  const SavedOne({required this.ref, required this.name, this.folderRef});
 
   final String ref;
+
+  /// The folder it was saved in, opened when the picture cannot be.
+  final String? folderRef;
 
   /// The saved file's real name, which is also the message.
   final String name;

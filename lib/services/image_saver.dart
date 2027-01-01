@@ -101,7 +101,11 @@ class PickedFolderImageSaver implements ImageSaver {
       ),
       directory,
     );
-    return SavedImages.one(ref: savedPath, name: path.basename(savedPath));
+    return SavedImages.one(
+      ref: savedPath,
+      name: path.basename(savedPath),
+      folderRef: directory,
+    );
   }
 
   @override
@@ -145,6 +149,8 @@ const _galleryChannel = MethodChannel(
   'com.staler2019.epud_image_extractor/gallery',
 );
 
+const _appFolder = 'Pictures/EpubImageExtractor/';
+
 /// Saves into `Pictures/EpubImageExtractor/<book>/` through `GalleryChannel.kt`.
 class GalleryImageSaver implements ImageSaver {
   GalleryImageSaver(this._channel);
@@ -160,13 +166,13 @@ class GalleryImageSaver implements ImageSaver {
     bool keepBoth = false,
   }) async {
     try {
-      final saved = await _save(
-        bookFolderName(book),
-        name,
-        await data,
-        keepBoth,
+      final folder = bookFolderName(book);
+      final saved = await _save(folder, name, await data, keepBoth);
+      return SavedImages.one(
+        ref: saved.ref,
+        name: saved.name,
+        folderRef: '$_appFolder$folder',
       );
-      return SavedImages.one(ref: saved.ref, name: saved.name);
     } on PlatformException catch (e) {
       return switch (e.code) {
         'permission_denied' => throw const SavePermissionDenied(),
@@ -210,7 +216,7 @@ class GalleryImageSaver implements ImageSaver {
       );
     }
     return SavedImages.folder(
-      folderRef: 'Pictures/EpubImageExtractor/$folder',
+      folderRef: '$_appFolder$folder',
       firstRef: firstRef,
       folder: folder,
       count: count,

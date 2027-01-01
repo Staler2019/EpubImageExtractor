@@ -88,6 +88,7 @@ void main() {
       expect(saved.ref, file.path);
       expect(saved.name, 'a.png');
       expect(picks, 1);
+      expect(saved.folderRef, dir.path);
     });
 
     test('without keepBoth an existing file is replaced', () async {
@@ -254,6 +255,7 @@ void main() {
       expect(saved.ref, 'content://media/external/images/media/5');
       expect(saved.name, 'a-cutout-2.png');
       expect(picks, 0);
+      expect(saved.folderRef, 'Pictures/EpubImageExtractor/My_ Book');
     });
 
     test(

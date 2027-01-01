@@ -99,6 +99,49 @@ void main() {
       expect(await android().open(androidOne), isFalse);
     });
 
+    test('a picture nothing opens falls back to its folder', () async {
+      pictureAnswer = false;
+      const saved = SavedImages.one(
+        ref: 'content://media/external/images/media/7',
+        name: 'a.png',
+        folderRef: 'Pictures/EpubImageExtractor/Book',
+      );
+      expect(await android().open(saved), isTrue);
+      expect(opened, ['content://media/external/images/media/7']);
+      expect(launched, [
+        Uri.parse(
+          '${_externalStorageDocument}primary%3APictures%2FEpubImageExtractor%2FBook',
+        ),
+      ]);
+    });
+
+    test('a picture that opens does not open its folder too', () async {
+      const saved = SavedImages.one(
+        ref: 'content://media/external/images/media/7',
+        name: 'a.png',
+        folderRef: 'Pictures/EpubImageExtractor/Book',
+      );
+      expect(await android().open(saved), isTrue);
+      expect(launched, isEmpty);
+    });
+
+    test('the fallback refuses a folder outside the app folder', () async {
+      pictureAnswer = false;
+      for (final folderRef in [
+        'Download',
+        'Pictures/EpubImageExtractor/../Download',
+        'Pictures/EpubImageExtractor/Book.app',
+      ]) {
+        final saved = SavedImages.one(
+          ref: 'content://media/external/images/media/7',
+          name: 'a.png',
+          folderRef: folderRef,
+        );
+        expect(await android().open(saved), isFalse, reason: folderRef);
+      }
+      expect(launched, isEmpty);
+    });
+
     test(
       'a file path or another provider is refused and not launched',
       () async {
@@ -282,6 +325,36 @@ void main() {
       expect(macos().canOpenSaved(saved), isTrue);
       expect(await macos().open(saved), isTrue);
       expect(launched, [Uri.file('/Users/u/Out/a.png')]);
+    });
+
+    test('a picture nothing opens falls back to its folder', () async {
+      answer = (uri) => uri.path.endsWith('.png') ? false : true;
+      const saved = SavedImages.one(
+        ref: '/Users/u/Out/a.png',
+        name: 'a.png',
+        folderRef: '/Users/u/Out',
+      );
+      expect(await macos().open(saved), isTrue);
+      expect(launched, [
+        Uri.file('/Users/u/Out/a.png'),
+        Uri.file('/Users/u/Out'),
+      ]);
+    });
+
+    test('the fallback refuses relative and bundle folders', () async {
+      answer = (_) => false;
+      for (final folderRef in ['Out', '/Users/u/Out.app']) {
+        final saved = SavedImages.one(
+          ref: '/Users/u/Out/a.png',
+          name: 'a.png',
+          folderRef: folderRef,
+        );
+        expect(await macos().open(saved), isFalse, reason: folderRef);
+      }
+      expect(launched, [
+        Uri.file('/Users/u/Out/a.png'),
+        Uri.file('/Users/u/Out/a.png'),
+      ]);
     });
 
     test('a saved folder opens as a file URL', () async {

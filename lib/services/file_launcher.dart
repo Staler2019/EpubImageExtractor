@@ -81,8 +81,7 @@ class UrlLauncherFileLauncher implements FileLauncher {
     if (_isMacOS) {
       return switch (saved) {
         SavedOne(:final ref) => path.isAbsolute(ref) && canOpenName(ref),
-        SavedFolder(:final folderRef) =>
-          path.isAbsolute(folderRef) && _isCleanName(path.basename(folderRef)),
+        SavedFolder(:final folderRef) => _isMacFolder(folderRef),
       };
     }
     return false;
@@ -93,14 +92,22 @@ class UrlLauncherFileLauncher implements FileLauncher {
     if (!canOpenSaved(saved)) return false;
     if (_isAndroid) {
       return switch (saved) {
-        SavedOne(:final ref) => _tryOpenAndroidPicture(ref),
+        SavedOne(:final ref, :final folderRef) =>
+          await _tryOpenAndroidPicture(ref) ||
+              (folderRef != null &&
+                  _isAndroidBookFolder(folderRef) &&
+                  await _tryLaunch(_androidFolderUri(folderRef))),
         SavedFolder(:final folderRef, :final firstRef) =>
           await _tryLaunch(_androidFolderUri(folderRef)) ||
               await _tryOpenAndroidPicture(firstRef),
       };
     }
     return switch (saved) {
-      SavedOne(:final ref) => _tryLaunch(Uri.file(ref)),
+      SavedOne(:final ref, :final folderRef) =>
+        await _tryLaunch(Uri.file(ref)) ||
+            (folderRef != null &&
+                _isMacFolder(folderRef) &&
+                await _tryLaunch(Uri.file(folderRef))),
       SavedFolder(:final folderRef) => _tryLaunch(Uri.file(folderRef)),
     };
   }
@@ -125,6 +132,9 @@ class UrlLauncherFileLauncher implements FileLauncher {
     final uri = Uri.tryParse(ref);
     return uri != null && uri.scheme == 'content' && uri.host == 'media';
   }
+
+  static bool _isMacFolder(String folderRef) =>
+      path.isAbsolute(folderRef) && _isCleanName(path.basename(folderRef));
 
   static bool _isAndroidBookFolder(String folderRef) {
     if (!folderRef.startsWith(_androidAppFolder)) return false;
