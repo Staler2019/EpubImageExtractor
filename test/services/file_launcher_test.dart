@@ -38,7 +38,7 @@ void main() {
   );
   UrlLauncherFileLauncher macos() =>
       UrlLauncherFileLauncher(launch: launch, isAndroid: false, isMacOS: true);
-  UrlLauncherFileLauncher windows() =>
+  UrlLauncherFileLauncher otherPlatform() =>
       UrlLauncherFileLauncher(launch: launch, isAndroid: false, isMacOS: false);
 
   const androidOne = SavedImages.one(
@@ -76,11 +76,11 @@ void main() {
   });
 
   group('canOpen', () {
-    test('Android and macOS can open, Windows cannot', () {
+    test('Android and macOS can open, other platforms cannot', () {
       expect(android().canOpen, isTrue);
       expect(macos().canOpen, isTrue);
-      expect(windows().canOpen, isFalse);
-      expect(windows().canOpenSaved(androidOne), isFalse);
+      expect(otherPlatform().canOpen, isFalse);
+      expect(otherPlatform().canOpenSaved(androidOne), isFalse);
     });
   });
 

@@ -18,4 +18,4 @@ padding follows the SDK's `SnackBar` layout.
 
 The cutout's Save shows the same message with `<picture>-cutout.png`
 (`-cutout-2.png` on a second save). No `Open` for a name without a picture
-extension, or on Windows.
+extension.
