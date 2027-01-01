@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/book_model.dart';
 import '../models/extraction_result.dart';
+import '../utils/book_folder_name.dart';
 import '../utils/epub_metadata.dart';
 import '../utils/file_saver.dart';
 
@@ -105,18 +106,7 @@ class EpubRepository {
     String? customDirectoryPath,
   }) async {
     try {
-      // Create a directory for the book
-      // Sanitize the title to create a valid directory name while preserving non-ASCII characters
-      final sanitizedTitle = bookTitle
-          .replaceAll(
-            RegExp(r'[\\/:*?"<>|]+'),
-            '_',
-          ) // Replace only invalid file system characters
-          .trim();
-      // .replaceAll(RegExp(r'\s+'), '_');           // Replace spaces with underscores
-
-      // If the sanitized title is empty or still problematic, use a default name
-      final dirName = sanitizedTitle.isEmpty ? 'Untitled_Book' : sanitizedTitle;
+      final dirName = bookFolderName(bookTitle);
 
       Directory outputDir;
 
