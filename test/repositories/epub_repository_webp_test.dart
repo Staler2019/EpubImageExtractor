@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:epud_image_extractor/repositories/epub_repository.dart';
@@ -82,6 +85,68 @@ void main() {
         final byId = {for (final i in result.images!) i.id: i};
         expect(byId['images/probe.terminal']?.name, 'probe.terminal.png');
         expect(byId['images/probe.terminal']?.mimeType, 'image/png');
+      },
+    );
+
+    test(
+      'a listed picture outside Content.Images without an extension is found',
+      () async {
+        // epub_parser leaves webp out of Content.Images, and the extension
+        // filter over AllFiles used to drop one named without `.webp`.
+        final path = writeEpubFixture(
+          buildEpubBytes(
+            images: {
+              'images/cover': (mediaType: 'image/webp', bytes: tinyWebpBytes),
+            },
+          ),
+          addTearDown: addTearDown,
+        );
+
+        final result = await repository.extractImages(path);
+
+        expect(result.images, hasLength(1));
+        expect(result.images!.single.name, 'cover.webp');
+        expect(result.images!.single.mimeType, 'image/webp');
+      },
+    );
+
+    test('a file listed as a picture but holding none is left out', () async {
+      final path = writeEpubFixture(
+        buildEpubBytes(
+          images: {
+            'images/a.png': (mediaType: 'image/png', bytes: tinyPngBytes),
+            'images/broken': (
+              mediaType: 'image/webp',
+              bytes: Uint8List.fromList(utf8.encode('not a picture')),
+            ),
+          },
+        ),
+        addTearDown: addTearDown,
+      );
+
+      final result = await repository.extractImages(path);
+
+      expect(result.images!.map((i) => i.name), ['a.png']);
+    });
+
+    test(
+      'a file not listed as a picture is left out, whatever it holds',
+      () async {
+        final path = writeEpubFixture(
+          buildEpubBytes(
+            images: {
+              'data/blob': (
+                mediaType: 'application/octet-stream',
+                bytes: tinyPngBytes,
+              ),
+            },
+          ),
+          addTearDown: addTearDown,
+        );
+
+        final result = await repository.extractImages(path);
+
+        expect(result.images, isEmpty);
       },
     );
 

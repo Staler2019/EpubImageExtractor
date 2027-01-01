@@ -71,21 +71,29 @@ class EpubRepository {
 
       // epub_parser only routes gif/jpeg/png/svg into Content.Images; anything
       // else (notably image/webp) is classified as OTHER and only reachable via
-      // Content.AllFiles. The extension whitelist is what separates images from
-      // html/css/font entries here: EpubByteContentFileRef is not exported by
-      // the package, so it cannot be named in a type test.
+      // Content.AllFiles. A picture extension, or a manifest `image/` type,
+      // separates images from html/css/font entries here:
+      // EpubByteContentFileRef is not exported by the package, so it cannot be
+      // named in a type test.
       final allFiles = content?.AllFiles;
       if (allFiles != null) {
         for (final entry in allFiles.entries) {
           if (classifiedImages?.containsKey(entry.key) ?? false) continue;
-          if (!_unclassifiedImageExtensions.contains(
+          final byExtension = _unclassifiedImageExtensions.contains(
             path.extension(entry.key).toLowerCase(),
-          )) {
+          );
+          final listedAsImage =
+              entry.value.ContentMimeType?.toLowerCase().startsWith('image/') ??
+              false;
+          if (!byExtension && !listedAsImage) continue;
+          final bytes = await entry.value.readContentAsBytes();
+          // Listed as a picture but named as none: kept only when its content
+          // is one, and then named by it (`cover` → `cover.webp`).
+          if (!byExtension &&
+              detectImageFormat(Uint8List.fromList(bytes)) == null) {
             continue;
           }
-          images.add(
-            _toBookImage(entry.key, await entry.value.readContentAsBytes()),
-          );
+          images.add(_toBookImage(entry.key, bytes));
         }
       }
 
