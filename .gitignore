@@ -50,3 +50,6 @@ app.*.map.json
 # Claude Code
 .claude/worktrees/
 .claude/settings.local.json
+
+# jenv
+.java-version
