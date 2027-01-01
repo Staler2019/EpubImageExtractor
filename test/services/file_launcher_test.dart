@@ -10,19 +10,32 @@ const _externalStorageDocument =
 void main() {
   late List<Uri> launched;
   late bool Function(Uri) answer;
+  late List<String> opened;
+  late bool pictureAnswer;
 
   setUp(() {
     launched = [];
     answer = (_) => true;
+    opened = [];
+    pictureAnswer = true;
   });
+
+  Future<bool> openPicture(String ref) async {
+    opened.add(ref);
+    return pictureAnswer;
+  }
 
   Future<bool> launch(Uri uri) async {
     launched.add(uri);
     return answer(uri);
   }
 
-  UrlLauncherFileLauncher android() =>
-      UrlLauncherFileLauncher(launch: launch, isAndroid: true, isMacOS: false);
+  UrlLauncherFileLauncher android() => UrlLauncherFileLauncher(
+    launch: launch,
+    openAndroidPicture: openPicture,
+    isAndroid: true,
+    isMacOS: false,
+  );
   UrlLauncherFileLauncher macos() =>
       UrlLauncherFileLauncher(launch: launch, isAndroid: false, isMacOS: true);
   UrlLauncherFileLauncher windows() =>
@@ -72,10 +85,18 @@ void main() {
   });
 
   group('Android', () {
-    test('a saved picture opens by its media URI', () async {
+    // url_launcher sends no read grant, and Google Photos refuses a picture
+    // without one (measured on API 33), so the picture goes native.
+    test('a saved picture opens natively by its media URI', () async {
       expect(android().canOpenSaved(androidOne), isTrue);
       expect(await android().open(androidOne), isTrue);
-      expect(launched, [Uri.parse('content://media/external/images/media/7')]);
+      expect(opened, ['content://media/external/images/media/7']);
+      expect(launched, isEmpty);
+    });
+
+    test('a picture nothing opens reports false', () async {
+      pictureAnswer = false;
+      expect(await android().open(androidOne), isFalse);
     });
 
     test(
@@ -91,6 +112,7 @@ void main() {
           expect(await android().open(saved), isFalse, reason: ref);
         }
         expect(launched, isEmpty);
+        expect(opened, isEmpty);
       },
     );
 
@@ -138,6 +160,7 @@ void main() {
 
     test('a folder opens as one external-storage document', () async {
       expect(await android().open(androidFolder), isTrue);
+      expect(opened, isEmpty);
       expect(launched, [
         Uri.parse(
           '${_externalStorageDocument}primary%3APictures%2FEpubImageExtractor%2FBook',
@@ -164,32 +187,28 @@ void main() {
     });
 
     test('when no app opens the folder, the first picture opens', () async {
-      answer = (uri) => uri.scheme == 'content' && uri.host == 'media';
+      answer = (_) => false;
       expect(await android().open(androidFolder), isTrue);
-      expect(
-        launched.last,
-        Uri.parse('content://media/external/images/media/8'),
-      );
+      expect(launched, hasLength(1));
+      expect(opened, ['content://media/external/images/media/8']);
     });
 
     test(
-      'a thrown launch error also falls back to the first picture',
+      'a thrown folder error also falls back to the first picture',
       () async {
         Future<bool> throwing(Uri uri) async {
           launched.add(uri);
-          if (uri.host != 'media') {
-            throw PlatformException(code: 'ACTIVITY_NOT_FOUND');
-          }
-          return true;
+          throw PlatformException(code: 'ACTIVITY_NOT_FOUND');
         }
 
         final launcher = UrlLauncherFileLauncher(
           launch: throwing,
+          openAndroidPicture: openPicture,
           isAndroid: true,
           isMacOS: false,
         );
         expect(await launcher.open(androidFolder), isTrue);
-        expect(launched, hasLength(2));
+        expect(opened, ['content://media/external/images/media/8']);
       },
     );
 
@@ -198,8 +217,11 @@ void main() {
       () async {
         Future<bool> throwing(Uri uri) async =>
             throw PlatformException(code: 'ACTIVITY_NOT_FOUND');
+        Future<bool> throwingPicture(String ref) async =>
+            throw PlatformException(code: 'error');
         final launcher = UrlLauncherFileLauncher(
           launch: throwing,
+          openAndroidPicture: throwingPicture,
           isAndroid: true,
           isMacOS: false,
         );
@@ -207,6 +229,51 @@ void main() {
         expect(await launcher.open(androidFolder), isFalse);
       },
     );
+  });
+
+  group('the native picture channel', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel(
+      'com.staler2019.epud_image_extractor/file_launcher',
+    );
+    late List<MethodCall> calls;
+    late Object? reply;
+
+    setUp(() {
+      calls = [];
+      reply = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            return reply;
+          });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    UrlLauncherFileLauncher real() => UrlLauncherFileLauncher(
+      launch: launch,
+      isAndroid: true,
+      isMacOS: false,
+    );
+
+    test('sends open with the ref and returns its answer', () async {
+      expect(await real().open(androidOne), isTrue);
+      expect(calls.single.method, 'open');
+      expect(calls.single.arguments, {
+        'ref': 'content://media/external/images/media/7',
+      });
+      reply = false;
+      expect(await real().open(androidOne), isFalse);
+    });
+
+    test('a null answer counts as not opened', () async {
+      reply = null;
+      expect(await real().open(androidOne), isFalse);
+    });
   });
 
   group('macOS', () {

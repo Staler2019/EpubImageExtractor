@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
         }
 
         ApkInstallerChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        FileLauncherChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         segmentationChannel =
             SegmentationChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }

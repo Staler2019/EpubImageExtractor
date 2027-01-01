@@ -37,21 +37,32 @@ const _androidAppFolder = 'Pictures/EpubImageExtractor/';
 const _androidDocuments =
     'content://com.android.externalstorage.documents/document/';
 
-/// [FileLauncher] on `package:url_launcher`.
+const _androidChannel = MethodChannel(
+  'com.staler2019.epud_image_extractor/file_launcher',
+);
+
+Future<bool> _openAndroidPictureNatively(String ref) async =>
+    await _androidChannel.invokeMethod<bool>('open', {'ref': ref}) ?? false;
+
+/// [FileLauncher] on `package:url_launcher`, except an Android picture.
 ///
-/// On Android url_launcher sends `ACTION_VIEW` with the URI only (no type, no
-/// read grant), so a viewer opens a MediaStore picture with its own media
-/// access. If that does not hold on devices, plan B is a native channel.
+/// url_launcher's Android `ACTION_VIEW` carries no read grant, and Google
+/// Photos refuses a MediaStore picture without one (measured on API 33), so a
+/// picture goes to `FileLauncherChannel.kt`, which grants read. A folder needs
+/// no grant and stays on url_launcher.
 class UrlLauncherFileLauncher implements FileLauncher {
   UrlLauncherFileLauncher({
     Future<bool> Function(Uri uri)? launch,
+    Future<bool> Function(String ref)? openAndroidPicture,
     bool? isAndroid,
     bool? isMacOS,
   }) : _launch = launch ?? url_launcher.launchUrl,
+       _openAndroidPicture = openAndroidPicture ?? _openAndroidPictureNatively,
        _isAndroid = isAndroid ?? Platform.isAndroid,
        _isMacOS = isMacOS ?? Platform.isMacOS;
 
   final Future<bool> Function(Uri uri) _launch;
+  final Future<bool> Function(String ref) _openAndroidPicture;
   final bool _isAndroid;
   final bool _isMacOS;
 
@@ -82,10 +93,10 @@ class UrlLauncherFileLauncher implements FileLauncher {
     if (!canOpenSaved(saved)) return false;
     if (_isAndroid) {
       return switch (saved) {
-        SavedOne(:final ref) => _tryLaunch(Uri.parse(ref)),
+        SavedOne(:final ref) => _tryOpenAndroidPicture(ref),
         SavedFolder(:final folderRef, :final firstRef) =>
           await _tryLaunch(_androidFolderUri(folderRef)) ||
-              await _tryLaunch(Uri.parse(firstRef)),
+              await _tryOpenAndroidPicture(firstRef),
       };
     }
     return switch (saved) {
@@ -97,6 +108,14 @@ class UrlLauncherFileLauncher implements FileLauncher {
   Future<bool> _tryLaunch(Uri uri) async {
     try {
       return await _launch(uri);
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> _tryOpenAndroidPicture(String ref) async {
+    try {
+      return await _openAndroidPicture(ref);
     } on PlatformException {
       return false;
     }
