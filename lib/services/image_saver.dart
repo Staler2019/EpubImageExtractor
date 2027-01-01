@@ -151,6 +151,7 @@ const _galleryChannel = MethodChannel(
 
 const _appFolder = 'Pictures/EpubImageExtractor/';
 
+// ruling: docs/records/2027-01-01-android-save-to-gallery.md
 /// Saves into `Pictures/EpubImageExtractor/<book>/` through `GalleryChannel.kt`.
 class GalleryImageSaver implements ImageSaver {
   GalleryImageSaver(this._channel);

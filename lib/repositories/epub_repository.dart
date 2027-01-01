@@ -183,6 +183,7 @@ class EpubRepository {
   }
 
   /// Builds a [BookImage] from an EPUB manifest [href] and its raw bytes.
+  // ruling: docs/records/2027-01-01-picture-name-from-content.md
   BookImage _toBookImage(String href, List<int> bytes) {
     final data = Uint8List.fromList(bytes);
     final name = href.split('/').last;
