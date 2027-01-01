@@ -32,8 +32,9 @@ User rulings (2026-12-28):
   the +/− point markers; and a pencil for Edit.
 - One person out of several (使用者裁定：「多人點擊個人上只摳那個人」), in the picture
   viewer only (使用者裁定：「只有picture view才可以」).
-- Edit hands over a temporary file the editor cannot overwrite (使用者裁定：
-  「要暫存區，在那邊直接save as new file(ps. 不可以save)」, slice S3).
+- Edit, Share and Copy are dropped (使用者裁定 2027-01-01：「廢棄這個需求好了，感覺沒有
+  切中我需要做這功能的點」): the pencil, Share and Copy buttons on the S1 boards are
+  not built ([record](../../records/2027-01-01-cutout-no-edit-share-copy.md)).
 - Android notice corrected, home entry added (使用者裁定 2026-12-28：「都同意」). The
   first text listed device model, language and carrier; measured, the library
   sends none of them. The text now lists what was measured and what Google's
@@ -63,5 +64,5 @@ ones in the panel, the S2b boards hold:
   「ok 先這樣實作，等等我測測看覺得不合理再跟你說」).
 
 Slices: S1 draws Include, Exclude, Area, Undo, Close and Save. The info button
-comes with S2; the lasso, Redo and Invert with S2b; Edit, Share and Copy come
-with S3.
+comes with S2; the lasso, Redo and Invert with S2b. S3 (Edit, Share and Copy)
+is dropped.
