@@ -57,6 +57,15 @@ object GalleryNames {
         return candidate
     }
 
+    private val refused = Regex("[\"*:<>?\\\\|\u0001-\u001F\u007F]")
+
+    /**
+     * [name] as shared storage keeps it: the characters it refuses become `_`,
+     * as MediaStore itself does, so a name saved before is found again.
+     * NUL is left for [validName] to refuse.
+     */
+    fun displayName(name: String): String = name.replace(refused, "_")
+
     /** A single, visible file name: no `/`, no NUL, not dot-leading, at most 255 bytes. */
     fun validName(name: String): Boolean =
         name.isNotEmpty() &&

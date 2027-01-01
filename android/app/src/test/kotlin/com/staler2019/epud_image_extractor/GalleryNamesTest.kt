@@ -106,4 +106,20 @@ class GalleryNamesTest {
     fun `the relative path names the book folder under Pictures`() {
         assertEquals("Pictures/EpubImageExtractor/Book/", GalleryNames.relativePath("Book"))
     }
+
+    // MediaStore stores these characters as `_`; matching on the raw name made
+    // a second Save All add `a_b (1).png` instead of replacing (measured, API 33).
+    @Test
+    fun `characters shared storage refuses become underscores`() {
+        assertEquals("a_b_c_d_e_f_g_.png", GalleryNames.displayName("a:b*c?d\"e<f>g|.png"))
+        assertEquals("a_b.png", GalleryNames.displayName("a\u0001b.png"))
+        assertEquals("a_b.png", GalleryNames.displayName("a\\b.png"))
+    }
+
+    @Test
+    fun `ordinary names are left as they are`() {
+        for (name in listOf("1.jpg", "異世界.png", "Vol. 1.gif", "a-cutout-2.png")) {
+            assertEquals(name, GalleryNames.displayName(name))
+        }
+    }
 }

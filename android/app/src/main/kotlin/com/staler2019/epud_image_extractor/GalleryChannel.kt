@@ -67,7 +67,7 @@ class GalleryChannel(
             return
         }
         val book = call.argument<String>("book")
-        val name = call.argument<String>("name")
+        val name = call.argument<String>("name")?.let { GalleryNames.displayName(it) }
         val bytes = call.argument<ByteArray>("bytes")
         val keepBoth = call.argument<Boolean>("keepBoth") ?: false
         val mime = name?.let { GalleryNames.imageMime(it) }
