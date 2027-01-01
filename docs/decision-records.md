@@ -72,5 +72,6 @@ in `docs/rules/` resolves to a `## [PIN]` heading and no pin is defined twice.
 
 ## Correcting a record
 
-Never rewrite one silently. Strike the wrong sentence where it stands (`~~...~~`) and write the
-correction beside it (`memory.py strike`).
+Never rewrite one silently. Rewrite the wrong sentence where it stands, keeping only the correct
+text (no `~~...~~`), and say in the commit message what was corrected (`memory.py migrate`, after
+a memory-steward verdict).
