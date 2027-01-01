@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/models/extraction_result.dart';
+import 'package:epud_image_extractor/models/saved_images.dart';
 import 'package:epud_image_extractor/providers/epub_providers.dart';
 import 'package:epud_image_extractor/repositories/epub_repository.dart';
 import 'package:epud_image_extractor/screens/home_screen.dart';
@@ -37,9 +38,11 @@ class _SavedBook extends _LoadedBook {
   @override
   Future<void> saveImages({String? directoryPath}) async =>
       state = state.copyWith(
-        extraction: ExtractionResult.success(
-          images: _LoadedBook.images,
-          outputPath: '/out',
+        lastSave: const SavedImages.folder(
+          folderRef: '/out/T',
+          firstRef: '/out/T/i1.jpg',
+          folder: 'T',
+          count: 6,
         ),
       );
 }
@@ -100,7 +103,7 @@ void main() {
     );
     await tester.tap(find.text('Save All'));
     await tester.pumpAndSettle();
-    expect(find.text('All images saved to /out'), findsOneWidget);
+    expect(find.text('6 images · T'), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
     expect(find.byType(SnackBar), findsNothing);

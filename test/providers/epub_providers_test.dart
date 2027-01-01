@@ -9,7 +9,9 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/models/extraction_result.dart';
 import 'package:epud_image_extractor/providers/epub_providers.dart';
+import 'package:epud_image_extractor/models/saved_images.dart';
 import 'package:epud_image_extractor/repositories/epub_repository.dart';
+import 'package:epud_image_extractor/services/image_saver.dart';
 
 // ---------------------------------------------------------------------------
 // Test doubles
@@ -68,6 +70,36 @@ class _TestEpubRepository implements EpubRepository {
 }
 
 /// Seeds the notifier with a known EpubState instead of the default empty one.
+/// Answers every Save All with [answer], or throws [error].
+class _FakeSaver implements ImageSaver {
+  _FakeSaver({this.answer, this.error});
+
+  final SavedImages? answer;
+  final Object? error;
+  int calls = 0;
+
+  @override
+  Future<SavedImages?> saveAll({
+    required String book,
+    required List<BookImage> images,
+    String? directoryPath,
+  }) async {
+    calls++;
+    final e = error;
+    if (e != null) throw e;
+    return answer;
+  }
+
+  @override
+  Future<SavedImages?> saveOne({
+    required String book,
+    required String name,
+    required String mimeType,
+    required Future<Uint8List> data,
+    bool keepBoth = false,
+  }) => throw UnimplementedError();
+}
+
 class _SeededEpubNotifier extends EpubNotifier {
   _SeededEpubNotifier(this._seed);
   final EpubState _seed;
@@ -199,30 +231,23 @@ void main() {
     });
   });
 
-  group('outputPathProvider', () {
-    test('returns null when no extraction state', () {
-      expect(container.read(outputPathProvider), isNull);
+  group('lastSaveProvider', () {
+    test('returns null before any save', () {
+      expect(container.read(lastSaveProvider), isNull);
     });
 
-    test('returns saved output path', () {
-      const savedPath = '/test/output/path';
+    test('returns what the last save wrote', () {
+      const saved = SavedImages.one(ref: '/out/a.png', name: 'a.png');
       final seeded = ProviderContainer(
         overrides: [
           epubRepositoryProvider.overrideWithValue(testRepository),
           epubProvider.overrideWith(
-            () => _SeededEpubNotifier(
-              EpubState(
-                extraction: ExtractionResult.success(
-                  images: [],
-                  outputPath: savedPath,
-                ),
-              ),
-            ),
+            () => _SeededEpubNotifier(const EpubState(lastSave: saved)),
           ),
         ],
       );
       addTearDown(seeded.dispose);
-      expect(seeded.read(outputPathProvider), savedPath);
+      expect(seeded.read(lastSaveProvider), same(saved));
     });
   });
 
@@ -479,10 +504,15 @@ void main() {
   // -------------------------------------------------------------------------
 
   group('EpubNotifier.saveImages', () {
-    ProviderContainer seededWithImages() {
+    ProviderContainer seededWithImages({
+      ImageSaver? saver,
+      SavedImages? lastSave,
+      String? saveError,
+    }) {
       return ProviderContainer(
         overrides: [
           epubRepositoryProvider.overrideWithValue(testRepository),
+          if (saver != null) imageSaverProvider.overrideWithValue(saver),
           epubProvider.overrideWith(
             () => _SeededEpubNotifier(
               EpubState(
@@ -492,12 +522,97 @@ void main() {
                   images: [_sampleImage],
                   message: 'OK',
                 ),
+                lastSave: lastSave,
+                saveError: saveError,
               ),
             ),
           ),
         ],
       );
     }
+
+    test('a picked-folder save keeps what it wrote as lastSave', () async {
+      final c = seededWithImages();
+      addTearDown(c.dispose);
+
+      await c.read(epubProvider.notifier).saveImages(directoryPath: '/out');
+
+      final saved = c.read(epubProvider).lastSave;
+      expect(saved, isA<SavedFolder>());
+      saved as SavedFolder;
+      expect(saved.count, 1);
+      expect(saved.folderRef, c.read(epubProvider).extraction?.outputPath);
+    });
+
+    test(
+      'a save that brings no extraction leaves the pictures as they are',
+      () async {
+        const saved = SavedImages.folder(
+          folderRef: 'Pictures/EpubImageExtractor/Book',
+          firstRef: 'content://media/external/images/media/1',
+          folder: 'Book',
+          count: 1,
+        );
+        final c = seededWithImages(saver: _FakeSaver(answer: saved));
+        addTearDown(c.dispose);
+        final before = c.read(epubProvider).extraction;
+
+        await c.read(epubProvider.notifier).saveImages();
+
+        final state = c.read(epubProvider);
+        expect(state.lastSave, same(saved));
+        expect(state.extraction, same(before));
+        expect(state.isSaving, false);
+      },
+    );
+
+    test('a refused permission says so and keeps the pictures', () async {
+      final c = seededWithImages(
+        saver: _FakeSaver(error: const SavePermissionDenied()),
+      );
+      addTearDown(c.dispose);
+
+      await c.read(epubProvider.notifier).saveImages();
+
+      final state = c.read(epubProvider);
+      expect(state.saveError, 'Failed to save image: permission denied');
+      expect(state.extraction?.isSuccess, true);
+      expect(state.extraction?.images, [_sampleImage]);
+      expect(state.lastSave, isNull);
+      expect(state.isSaving, false);
+    });
+
+    test('a failed save shows the saver message once', () async {
+      final c = seededWithImages(
+        saver: _FakeSaver(
+          error: const SaveFailed('Failed to save images: disk'),
+        ),
+      );
+      addTearDown(c.dispose);
+
+      await c.read(epubProvider.notifier).saveImages();
+
+      final state = c.read(epubProvider);
+      expect(state.extraction?.isFailure, true);
+      expect(state.extraction?.message, 'Failed to save images: disk');
+      expect(state.lastSave, isNull);
+    });
+
+    test('a new save forgets the last one, even when cancelled', () async {
+      final c = seededWithImages(
+        saver: _FakeSaver(),
+        lastSave: const SavedImages.one(ref: '/out/a.png', name: 'a.png'),
+        saveError: 'Failed to save image: permission denied',
+      );
+      addTearDown(c.dispose);
+
+      await c.read(epubProvider.notifier).saveImages();
+
+      final state = c.read(epubProvider);
+      expect(state.lastSave, isNull);
+      expect(state.saveError, isNull);
+      expect(state.isSaving, false);
+    });
 
     test('sets isSaving true then false around the save operation', () async {
       final c = seededWithImages();

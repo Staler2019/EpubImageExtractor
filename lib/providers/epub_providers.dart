@@ -7,7 +7,10 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/book_model.dart';
 import '../models/extraction_result.dart';
+import '../models/saved_images.dart';
 import '../repositories/epub_repository.dart';
+import '../services/file_launcher.dart';
+import '../services/image_saver.dart';
 
 // ---------------------------------------------------------------------------
 // Repository provider
@@ -15,6 +18,19 @@ import '../repositories/epub_repository.dart';
 
 final epubRepositoryProvider = Provider<EpubRepository>((ref) {
   return EpubRepository();
+});
+
+/// Writes Save All's pictures for this platform.
+final imageSaverProvider = Provider<ImageSaver>((ref) {
+  return ImageSaver.forPlatform(
+    pickDirectory: () => FilePicker.platform.getDirectoryPath(),
+    repository: ref.watch(epubRepositoryProvider),
+  );
+});
+
+/// Opens what a save wrote.
+final fileLauncherProvider = Provider<FileLauncher>((ref) {
+  return UrlLauncherFileLauncher();
 });
 
 // ---------------------------------------------------------------------------
@@ -32,11 +48,19 @@ class EpubState {
   final ExtractionResult? extraction;
   final bool isSaving;
 
+  /// What the last Save All wrote, so its message can open it.
+  final SavedImages? lastSave;
+
+  /// Why the last Save All wrote nothing, when the pictures are still there.
+  final String? saveError;
+
   const EpubState({
     this.selectedBook,
     this.filePath,
     this.extraction,
     this.isSaving = false,
+    this.lastSave,
+    this.saveError,
   });
 
   EpubState copyWith({
@@ -44,15 +68,20 @@ class EpubState {
     String? filePath,
     ExtractionResult? extraction,
     bool? isSaving,
+    SavedImages? lastSave,
+    String? saveError,
     bool clearBook = false,
     bool clearFilePath = false,
     bool clearExtraction = false,
+    bool clearSave = false,
   }) {
     return EpubState(
       selectedBook: clearBook ? null : (selectedBook ?? this.selectedBook),
       filePath: clearFilePath ? null : (filePath ?? this.filePath),
       extraction: clearExtraction ? null : (extraction ?? this.extraction),
       isSaving: isSaving ?? this.isSaving,
+      lastSave: clearSave ? null : (lastSave ?? this.lastSave),
+      saveError: clearSave ? null : (saveError ?? this.saveError),
     );
   }
 }
@@ -130,7 +159,8 @@ class EpubNotifier extends Notifier<EpubState> {
     }
   }
 
-  /// Saves extracted images to [directoryPath], or prompts the user if null.
+  /// Saves extracted images to [directoryPath], or where [imageSaverProvider]
+  /// puts them (it may ask the user).
   Future<void> saveImages({String? directoryPath}) async {
     final extraction = state.extraction;
     final images = extraction?.images;
@@ -144,22 +174,30 @@ class EpubNotifier extends Notifier<EpubState> {
       return;
     }
 
-    String? selectedDir = directoryPath;
-    if (selectedDir == null) {
-      final picked = await FilePicker.platform.getDirectoryPath();
-      if (picked == null) return; // user cancelled
-      selectedDir = picked;
-    }
-
-    state = state.copyWith(isSaving: true);
+    state = state.copyWith(isSaving: true, clearSave: true);
     try {
-      final repository = ref.read(epubRepositoryProvider);
-      final result = await repository.saveImages(
-        images,
-        bookModel.title,
-        customDirectoryPath: selectedDir,
+      final saved = await ref
+          .read(imageSaverProvider)
+          .saveAll(
+            book: bookModel.title,
+            images: images,
+            directoryPath: directoryPath,
+          );
+      state = state.copyWith(
+        extraction: saved is SavedFolder ? saved.extraction : null,
+        lastSave: saved,
+        isSaving: false,
       );
-      state = state.copyWith(extraction: result, isSaving: false);
+    } on SaveFailed catch (e) {
+      state = state.copyWith(
+        extraction: ExtractionResult.failure(message: e.message),
+        isSaving: false,
+      );
+    } on SavePermissionDenied {
+      state = state.copyWith(
+        saveError: 'Failed to save image: permission denied',
+        isSaving: false,
+      );
     } catch (e) {
       state = state.copyWith(
         extraction: ExtractionResult.failure(
@@ -226,7 +264,7 @@ final extractedImagesProvider = Provider<List<BookImage>>((ref) {
   return ref.watch(epubProvider).extraction?.images ?? [];
 });
 
-/// Derived: output directory path after a save operation (null when none).
-final outputPathProvider = Provider<String?>((ref) {
-  return ref.watch(epubProvider).extraction?.outputPath;
+/// Derived: what the last Save All wrote (null when none).
+final lastSaveProvider = Provider<SavedImages?>((ref) {
+  return ref.watch(epubProvider).lastSave;
 });
