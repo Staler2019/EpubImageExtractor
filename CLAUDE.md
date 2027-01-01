@@ -29,9 +29,6 @@ flutter build apk --release
 # Build macOS app
 flutter build macos --release
 
-# Build Windows app
-flutter build windows --release
-
 # Re-install CocoaPods (macOS, after dependency changes)
 cd macos && pod install && cd ..
 ```
@@ -75,7 +72,7 @@ lib/
 - macOS entitlements in `macos/Runner/DebugProfile.entitlements` and `Release.entitlements` control file-system sandbox access — required for `file_picker` and `path_provider` to work.
 - CocoaPods is used for macOS; run `pod install` inside `macos/` if native dependencies change (e.g., after `flutter pub upgrade`).
 - Android minimum SDK and target SDK are configured in `android/app/build.gradle.kts`.
-- Windows is supported (`windows/` target exists) but untested; build with `flutter build windows --release`.
+- Windows is not a target; `windows/` was removed ([record](docs/records/2027-01-01-no-windows-target.md)). Do not commit a `windows/` that `flutter create` regenerates.
 
 ## Memory filing
 
