@@ -46,21 +46,26 @@ class UpdatePrompt extends HookConsumerWidget {
     WidgetRef ref,
     AppRelease release,
   ) async {
+    // Only the buttons close it: a stray tap or back must not count as 「稍後」.
     final accepted = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('有新版本 v${release.version}'),
-        content: SingleChildScrollView(child: Text(release.notes)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('稍後'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('更新'),
-          ),
-        ],
+      barrierDismissible: false,
+      builder: (dialogContext) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: Text('有新版本 v${release.version}'),
+          content: SingleChildScrollView(child: Text(release.notes)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('稍後'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('更新'),
+            ),
+          ],
+        ),
       ),
     );
     final notifier = ref.read(updateProvider.notifier);

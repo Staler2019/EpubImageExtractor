@@ -104,15 +104,38 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets('closing the dialog another way counts as 「稍後」', (tester) async {
+  testWidgets('tapping outside leaves 「有新版本」 open', (tester) async {
     final notifier = await pumpPrompt(tester);
     notifier.set(UpdateState.available(_release));
     await tester.pumpAndSettle();
 
-    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
 
-    expect(notifier.dismisses, 1);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(notifier.dismisses, 0);
+    expect(notifier.accepts, 0);
+  });
+
+  testWidgets('the barrier behind 「有新版本」 offers no dismiss', (tester) async {
+    final notifier = await pumpPrompt(tester);
+    notifier.set(UpdateState.available(_release));
+    await tester.pumpAndSettle();
+
+    final barrier = tester.widgetList<ModalBarrier>(find.byType(ModalBarrier));
+    expect(barrier.last.dismissible, isFalse);
+  });
+
+  testWidgets('back leaves 「有新版本」 open', (tester) async {
+    final notifier = await pumpPrompt(tester);
+    notifier.set(UpdateState.available(_release));
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(notifier.dismisses, 0);
     expect(notifier.accepts, 0);
   });
 
