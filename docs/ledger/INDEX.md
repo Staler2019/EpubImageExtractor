@@ -10,3 +10,4 @@ One line per round, newest last. See [../decision-records.md](../decision-record
 - 2026-12-29 — [fix/cutout-taps](2026-12-29-fix-cutout-taps.md) — 摳圖加點修正：圖片邊緣點得到、Android 上限 32 改 256、macOS 引擎最多 13 點、計算中的點擊排隊並轉圈、沒選進來會說明；手指兩側排除後背景仍會回來，移到套索那輪
 - 2026-12-30 — [feat/cutout-lasso](2026-12-30-feat-cutout-lasso.md) — 摳圖可單指畫圈加入或去掉一塊並貼齊附近的邊，新增 Redo 與 Invert；圈得離邊太遠時照畫的留著，往外找邊界試過兩種規則都沒通過沒看過的書，沒有採用
 - 2027-01-01 — [fix/android-save-to-gallery](2027-01-01-fix-android-save-to-gallery.md) — Android 存檔直接存進 Pictures/EpubImageExtractor/<書名>，不用每次選資料夾；存完的訊息顯示檔名或張數並可按 Open 開圖或開資料夾，開不了就開資料夾；沒有圖片副檔名的圖依內容補上副檔名
+- 2027-01-02 — [fix/update-1.5-to-1.6](2027-01-02-fix-update-1.5-to-1.6.md) — App 內更新被取消或被擋下時，下次開啟會再問；有新版本、下載完成、更新失敗三個彈窗點外面或按返回都關不掉，下載完按「安裝」才裝；版本號 1.6.1
