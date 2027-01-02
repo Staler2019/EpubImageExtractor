@@ -21,6 +21,7 @@ final _release = AppRelease(
 class _FakeUpdateNotifier extends UpdateNotifier {
   int accepts = 0;
   int dismisses = 0;
+  int installs = 0;
 
   @override
   UpdateState build() => UpdateState.idle();
@@ -32,6 +33,9 @@ class _FakeUpdateNotifier extends UpdateNotifier {
 
   @override
   void dismiss() => dismisses++;
+
+  @override
+  Future<void> install() async => installs++;
 }
 
 void main() {
@@ -155,6 +159,73 @@ void main() {
     notifier.set(UpdateState.idle());
     await tester.pump();
     expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
+
+  group('.readyToInstall', () {
+    testWidgets('asks before installing', (tester) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.readyToInstall(_release));
+      await tester.pumpAndSettle();
+
+      final dialog = find.byType(AlertDialog);
+      expect(dialog, findsOneWidget);
+      expect(
+        find.descendant(of: dialog, matching: find.text('v1.2.0 下載完成')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.text('按「安裝」後，系統可能會跳出確認畫面。')),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(TextButton, '稍後'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '安裝'), findsOneWidget);
+      expect(notifier.installs, 0);
+    });
+
+    testWidgets('tapping outside or back leaves it open', (tester) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.readyToInstall(_release));
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text('v1.2.0 下載完成'), findsOneWidget);
+      expect(notifier.installs, 0);
+      expect(notifier.dismisses, 0);
+      final barrier = tester.widgetList<ModalBarrier>(
+        find.byType(ModalBarrier),
+      );
+      expect(barrier.last.dismissible, isFalse);
+    });
+
+    testWidgets('「安裝」 closes it and calls install', (tester) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.readyToInstall(_release));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('安裝'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(notifier.installs, 1);
+      expect(notifier.dismisses, 0);
+    });
+
+    testWidgets('「稍後」 closes it and calls dismiss', (tester) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.readyToInstall(_release));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('稍後'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(notifier.dismisses, 1);
+      expect(notifier.installs, 0);
+    });
   });
 
   group('.failure', () {

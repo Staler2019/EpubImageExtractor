@@ -5,8 +5,8 @@ import '../models/app_release.dart';
 import '../models/update_state.dart';
 import '../providers/update_providers.dart';
 
-/// Shows the update flow over [child]: the 「有新版本」 and 「更新失敗」
-/// dialogs, which only their buttons close, and a download banner.
+/// Shows the update flow over [child]: the 「有新版本」, 「下載完成」 and
+/// 「更新失敗」 dialogs, which only their buttons close, and a download banner.
 class UpdatePrompt extends HookConsumerWidget {
   const UpdatePrompt({super.key, required this.child});
 
@@ -18,6 +18,9 @@ class UpdatePrompt extends HookConsumerWidget {
       final release = next.release;
       if (next.status == UpdateStatus.available && release != null) {
         _showDialog(context, ref, release);
+      } else if (next.status == UpdateStatus.readyToInstall &&
+          release != null) {
+        _showReadyDialog(context, ref, release);
       } else if (next.status == UpdateStatus.failure) {
         _showFailureDialog(context, ref, next.message);
       }
@@ -69,6 +72,40 @@ class UpdatePrompt extends HookConsumerWidget {
     final notifier = ref.read(updateProvider.notifier);
     if (accepted == true) {
       await notifier.accept();
+    } else {
+      notifier.dismiss();
+    }
+  }
+
+  Future<void> _showReadyDialog(
+    BuildContext context,
+    WidgetRef ref,
+    AppRelease release,
+  ) async {
+    final install = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: Text('v${release.version} 下載完成'),
+          content: const Text('按「安裝」後，系統可能會跳出確認畫面。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('稍後'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('安裝'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final notifier = ref.read(updateProvider.notifier);
+    if (install == true) {
+      await notifier.install();
     } else {
       notifier.dismiss();
     }

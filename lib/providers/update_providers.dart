@@ -82,7 +82,18 @@ class UpdateNotifier extends Notifier<UpdateState> {
     }
   }
 
-  /// The user chose 「稍後」: no prompt again during this launch.
+  /// The user chose 「安裝」 on the 「下載完成」 dialog.
+  ///
+  /// A second call is ignored: [_install] leaves `.readyToInstall` before its
+  /// first await.
+  Future<void> install() async {
+    final release = state.release;
+    if (state.status != UpdateStatus.readyToInstall || release == null) return;
+    await _install(release);
+  }
+
+  /// 「稍後」 on either dialog, or 「知道了」: no prompt again during this
+  /// launch. Stores nothing, so the next launch asks again.
   void dismiss() {
     state = UpdateState.idle();
   }
@@ -109,6 +120,13 @@ class UpdateNotifier extends Notifier<UpdateState> {
       return;
     }
 
+    // Installing waits for the user's tap, so a system or Play Protect dialog
+    // opens right after that tap instead of during some other gesture.
+    state = UpdateState.readyToInstall(release);
+  }
+
+  Future<void> _install(AppRelease release) async {
+    final installer = ref.read(apkInstallerProvider);
     await _waitForIdle(release);
 
     state = UpdateState.installing(release);

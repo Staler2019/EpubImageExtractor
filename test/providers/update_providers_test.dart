@@ -211,7 +211,7 @@ void main() {
 
   group('accept', () {
     test(
-      'requests notifications, checks permission, downloads, installs',
+      'requests notifications, checks permission, downloads, then waits',
       () async {
         await makeAvailable();
         installer.calls.clear();
@@ -222,16 +222,15 @@ void main() {
         expect(installer.calls, [
           'requestNotificationPermission',
           'canRequestInstalls',
-          'install',
         ]);
         expect(repository.downloaded.single.version, '1.2.0');
-        expect(state().status, UpdateStatus.installing);
+        expect(state().status, UpdateStatus.readyToInstall);
         expect(state().release?.version, '1.2.0');
         expect(states.map((s) => (s.status, s.progress)), [
           (UpdateStatus.downloading, 0.0),
           (UpdateStatus.downloading, 0.5),
           (UpdateStatus.downloading, 1.0),
-          (UpdateStatus.installing, 1.0),
+          (UpdateStatus.readyToInstall, 1.0),
         ]);
       },
     );
@@ -249,7 +248,8 @@ void main() {
       final second = notifier().accept();
       await Future.wait([first, second]);
       expect(repository.downloaded, hasLength(1));
-      expect(installer.calls.where((c) => c == 'install'), hasLength(1));
+      expect(installer.calls, isNot(contains('install')));
+      expect(state().status, UpdateStatus.readyToInstall);
     });
 
     test(
@@ -301,7 +301,8 @@ void main() {
           ),
         );
 
-        final done = notifier().accept();
+        await notifier().accept();
+        final done = notifier().install();
         await pumpEventQueue();
 
         expect(state().status, UpdateStatus.waitingForIdle);
@@ -326,7 +327,8 @@ void main() {
       await makeAvailable();
       epub().set(const EpubState(isSaving: true));
 
-      final done = notifier().accept();
+      await notifier().accept();
+      final done = notifier().install();
       await pumpEventQueue();
 
       expect(state().status, UpdateStatus.waitingForIdle);
@@ -346,6 +348,8 @@ void main() {
     test('when idle already it never enters .waitingForIdle', () async {
       await makeAvailable();
       await notifier().accept();
+      await notifier().install();
+      expect(installer.calls.last, 'install');
       expect(
         states.map((s) => s.status),
         isNot(contains(UpdateStatus.waitingForIdle)),
@@ -362,6 +366,7 @@ void main() {
         );
 
         await notifier().accept();
+        await notifier().install();
 
         expect(state().status, UpdateStatus.failure);
         expect(state().message, '安裝沒有完成，下次開啟 App 會再詢問');
@@ -371,10 +376,61 @@ void main() {
     );
   });
 
+  group('install', () {
+    test('hands the downloaded APK to the installer', () async {
+      await makeAvailable();
+      await notifier().accept();
+      installer.calls.clear();
+
+      await notifier().install();
+
+      expect(installer.calls, ['install']);
+      expect(state().status, UpdateStatus.installing);
+      expect(state().release?.version, '1.2.0');
+    });
+
+    test('is ignored unless the state is .readyToInstall', () async {
+      await makeAvailable();
+      await notifier().install();
+      expect(installer.calls, isNot(contains('install')));
+      expect(state().status, UpdateStatus.available);
+    });
+
+    test('a second install while the first runs is dropped', () async {
+      await makeAvailable();
+      await notifier().accept();
+      epub().set(const EpubState(isSaving: true));
+
+      final first = notifier().install();
+      final second = notifier().install();
+      await pumpEventQueue();
+      epub().set(const EpubState());
+      await Future.wait([first, second]);
+
+      expect(installer.calls.where((c) => c == 'install'), hasLength(1));
+    });
+
+    test('「稍後」 at .readyToInstall stores nothing and asks again', () async {
+      await makeAvailable();
+      await notifier().accept();
+
+      notifier().dismiss();
+      expect(state().status, UpdateStatus.idle);
+      expect(installer.calls, isNot(contains('install')));
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('update.failedVersion'), isNull);
+
+      await notifier().checkForUpdate();
+      expect(state().status, UpdateStatus.available);
+      expect(state().release?.version, '1.2.0');
+    });
+  });
+
   group('install failures from the platform', () {
     test('CONFLICT becomes .failure and stores the version', () async {
       await makeAvailable();
       await notifier().accept();
+      await notifier().install();
 
       installer.emitFailure(5, 'INSTALL_FAILED_UPDATE_INCOMPATIBLE');
       await pumpEventQueue();
@@ -388,6 +444,7 @@ void main() {
     test('a stored version is skipped on the next check', () async {
       await makeAvailable();
       await notifier().accept();
+      await notifier().install();
       installer.emitFailure(7, 'incompatible');
       await pumpEventQueue();
 
@@ -398,6 +455,7 @@ void main() {
     test('ABORTED becomes .failure and stores nothing', () async {
       await makeAvailable();
       await notifier().accept();
+      await notifier().install();
 
       installer.emitFailure(3, 'Install not allowed');
       await pumpEventQueue();
@@ -411,6 +469,7 @@ void main() {
     test('after ABORTED the same version is offered again', () async {
       await makeAvailable();
       await notifier().accept();
+      await notifier().install();
       installer.emitFailure(3, 'Install not allowed');
       await pumpEventQueue();
 
