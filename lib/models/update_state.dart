@@ -11,7 +11,10 @@ enum UpdateStatus {
   /// The APK is downloading; see [UpdateState.progress].
   downloading,
 
-  /// Downloaded and verified; waiting for extraction/saving to finish.
+  /// Downloaded and verified; waiting for the user's 「安裝」.
+  readyToInstall,
+
+  /// 「安裝」 chosen; waiting for extraction/saving to finish.
   waitingForIdle,
 
   /// Handed to the platform installer.
@@ -48,6 +51,12 @@ class UpdateState {
         release: release,
         progress: progress,
       );
+
+  factory UpdateState.readyToInstall(AppRelease release) => UpdateState._(
+    status: UpdateStatus.readyToInstall,
+    release: release,
+    progress: 1,
+  );
 
   factory UpdateState.waitingForIdle(AppRelease release) => UpdateState._(
     status: UpdateStatus.waitingForIdle,

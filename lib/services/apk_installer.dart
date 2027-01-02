@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../models/install_failure.dart';
+
 const _channel = MethodChannel(
   'com.staler2019.epud_image_extractor/apk_installer',
 );
@@ -19,10 +21,11 @@ class ApkInstaller {
   }
 
   final bool _isAndroid;
-  final _failures = StreamController<String>.broadcast();
+  final _failures = StreamController<InstallFailure>.broadcast();
 
-  /// Status messages of installs the system rejected or the user declined.
-  Stream<String> get installFailures => _failures.stream;
+  /// Installs the system rejected or the user declined, each with whether
+  /// the version may be offered again.
+  Stream<InstallFailure> get installFailures => _failures.stream;
 
   Future<String?> installedVersionName() async {
     if (!_isAndroid) return null;
@@ -54,9 +57,20 @@ class ApkInstaller {
   }
 
   Future<void> _onNativeCall(MethodCall call) async {
-    if (call.method == 'installFailed') {
-      final message = call.arguments as String?;
-      _failures.add(message ?? 'Install failed');
+    if (call.method != 'installFailed') return;
+    // InstallFailurePayload.kt sends {status: Int, message: String}.
+    final arguments = call.arguments;
+    if (arguments is Map) {
+      final status = arguments['status'];
+      final message = arguments['message'];
+      _failures.add(
+        InstallFailure.fromStatus(
+          status is int ? status : null,
+          message is String ? message : null,
+        ),
+      );
+    } else {
+      _failures.add(InstallFailure.fromStatus(null, null));
     }
   }
 }

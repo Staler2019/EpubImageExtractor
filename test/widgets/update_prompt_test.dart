@@ -21,6 +21,7 @@ final _release = AppRelease(
 class _FakeUpdateNotifier extends UpdateNotifier {
   int accepts = 0;
   int dismisses = 0;
+  int installs = 0;
 
   @override
   UpdateState build() => UpdateState.idle();
@@ -32,16 +33,20 @@ class _FakeUpdateNotifier extends UpdateNotifier {
 
   @override
   void dismiss() => dismisses++;
+
+  @override
+  Future<void> install() async => installs++;
 }
 
 void main() {
-  Future<_FakeUpdateNotifier> pumpPrompt(WidgetTester tester) async {
+  Future<_FakeUpdateNotifier> pumpPrompt(
+    WidgetTester tester, {
+    Widget child = const Scaffold(body: Text('home body')),
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [updateProvider.overrideWith(_FakeUpdateNotifier.new)],
-        child: const MaterialApp(
-          home: UpdatePrompt(child: Scaffold(body: Text('home body'))),
-        ),
+        child: MaterialApp(home: UpdatePrompt(child: child)),
       ),
     );
     final container = ProviderScope.containerOf(
@@ -104,15 +109,38 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets('closing the dialog another way counts as 「稍後」', (tester) async {
+  testWidgets('tapping outside leaves 「有新版本」 open', (tester) async {
     final notifier = await pumpPrompt(tester);
     notifier.set(UpdateState.available(_release));
     await tester.pumpAndSettle();
 
-    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
 
-    expect(notifier.dismisses, 1);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(notifier.dismisses, 0);
+    expect(notifier.accepts, 0);
+  });
+
+  testWidgets('the barrier behind 「有新版本」 offers no dismiss', (tester) async {
+    final notifier = await pumpPrompt(tester);
+    notifier.set(UpdateState.available(_release));
+    await tester.pumpAndSettle();
+
+    final barrier = tester.widgetList<ModalBarrier>(find.byType(ModalBarrier));
+    expect(barrier.last.dismissible, isFalse);
+  });
+
+  testWidgets('back leaves 「有新版本」 open', (tester) async {
+    final notifier = await pumpPrompt(tester);
+    notifier.set(UpdateState.available(_release));
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(notifier.dismisses, 0);
     expect(notifier.accepts, 0);
   });
 
@@ -133,13 +161,172 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
   });
 
-  testWidgets('.failure shows a SnackBar with the message', (tester) async {
-    final notifier = await pumpPrompt(tester);
-    notifier.set(UpdateState.failure('下載更新失敗：digest mismatch'));
-    await tester.pump();
+  group('.readyToInstall', () {
+    testWidgets('asks before installing', (tester) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.readyToInstall(_release));
+      await tester.pumpAndSettle();
 
-    expect(find.byType(SnackBar), findsOneWidget);
-    expect(find.text('下載更新失敗：digest mismatch'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsNothing);
+      final dialog = find.byType(AlertDialog);
+      expect(dialog, findsOneWidget);
+      expect(
+        find.descendant(of: dialog, matching: find.text('v1.2.0 下載完成')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.text('按「安裝」後，系統可能會跳出確認畫面。')),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(TextButton, '稍後'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '安裝'), findsOneWidget);
+      expect(notifier.installs, 0);
+    });
+
+    testWidgets('tapping outside or back leaves it open', (tester) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.readyToInstall(_release));
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text('v1.2.0 下載完成'), findsOneWidget);
+      expect(notifier.installs, 0);
+      expect(notifier.dismisses, 0);
+      final barrier = tester.widgetList<ModalBarrier>(
+        find.byType(ModalBarrier),
+      );
+      expect(barrier.last.dismissible, isFalse);
+    });
+
+    testWidgets('「安裝」 closes it and calls install', (tester) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.readyToInstall(_release));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('安裝'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(notifier.installs, 1);
+      expect(notifier.dismisses, 0);
+    });
+
+    testWidgets('「稍後」 closes it and calls dismiss', (tester) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.readyToInstall(_release));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('稍後'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(notifier.dismisses, 1);
+      expect(notifier.installs, 0);
+    });
+  });
+
+  group('.failure', () {
+    const message = '安裝沒有完成，下次開啟 App 會再詢問';
+
+    testWidgets('shows 「更新失敗」 with the message, not a SnackBar', (
+      tester,
+    ) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.failure(message));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsNothing);
+      final dialog = find.byType(AlertDialog);
+      expect(dialog, findsOneWidget);
+      expect(
+        find.descendant(of: dialog, matching: find.text('更新失敗')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.text(message)),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(TextButton, '知道了'), findsOneWidget);
+    });
+
+    testWidgets('tapping outside or back leaves it open', (tester) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.failure(message));
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text('更新失敗'), findsOneWidget);
+      expect(notifier.dismisses, 0);
+      final barrier = tester.widgetList<ModalBarrier>(
+        find.byType(ModalBarrier),
+      );
+      expect(barrier.last.dismissible, isFalse);
+    });
+
+    testWidgets('「知道了」 closes it and calls dismiss', (tester) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.failure(message));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('知道了'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(notifier.dismisses, 1);
+    });
+
+    testWidgets('sits above a full-screen layer such as the viewer', (
+      tester,
+    ) async {
+      var viewerTaps = 0;
+      final notifier = await pumpPrompt(
+        tester,
+        child: Stack(
+          children: [
+            const Scaffold(body: Text('home body')),
+            // Like ImageViewerOverlay in HomeScreen: a full-screen layer
+            // inside UpdatePrompt's child.
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () => viewerTaps++,
+                child: const ColoredBox(color: Colors.black),
+              ),
+            ),
+          ],
+        ),
+      );
+      notifier.set(UpdateState.failure(message));
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(viewerTaps, 0);
+
+      await tester.tap(find.text('知道了'));
+      await tester.pumpAndSettle();
+      expect(notifier.dismisses, 1);
+      expect(viewerTaps, 0);
+    });
+
+    testWidgets('a second failure shows its message on top', (tester) async {
+      final notifier = await pumpPrompt(tester);
+      notifier.set(UpdateState.failure('first'));
+      await tester.pumpAndSettle();
+      notifier.set(UpdateState.failure('second'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNWidgets(2));
+      await tester.tap(find.text('知道了').last);
+      await tester.pumpAndSettle();
+      expect(find.text('second'), findsNothing);
+      expect(find.text('first'), findsOneWidget);
+    });
   });
 }
