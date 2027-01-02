@@ -6,13 +6,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_release.dart';
 import '../models/extraction_result.dart';
+import '../models/install_failure.dart';
 import '../models/update_state.dart';
 import '../repositories/update_repository.dart';
 import '../services/apk_installer.dart';
 import 'epub_providers.dart';
 
-/// shared_preferences key holding the last version whose install failed.
-/// That version is not offered again; a newer one is.
+/// shared_preferences key holding the last version whose install can never
+/// succeed ([InstallRetry.never]). That version is not offered again; a newer
+/// one is. A cancelled or blocked install stores nothing.
 const failedVersionKey = 'update.failedVersion';
 
 final updateRepositoryProvider = Provider<UpdateRepository>((ref) {
@@ -113,7 +115,9 @@ class UpdateNotifier extends Notifier<UpdateState> {
     try {
       await installer.install();
     } on PlatformException catch (e) {
-      await _onInstallFailed(e.message ?? e.code);
+      await _onInstallFailed(
+        InstallFailure.fromStatus(null, e.message ?? e.code),
+      );
     }
   }
 
@@ -135,13 +139,17 @@ class UpdateNotifier extends Notifier<UpdateState> {
     }
   }
 
-  Future<void> _onInstallFailed(String message) async {
+  Future<void> _onInstallFailed(InstallFailure failure) async {
+    if (failure.retry == InstallRetry.nextLaunch) {
+      state = UpdateState.failure('安裝沒有完成，下次開啟 App 會再詢問');
+      return;
+    }
     final release = state.release;
     if (release != null) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(failedVersionKey, release.version);
     }
-    state = UpdateState.failure('安裝更新失敗：$message');
+    state = UpdateState.failure('安裝更新失敗：${failure.detail}');
   }
 }
 

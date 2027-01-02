@@ -22,7 +22,7 @@ class InstallStatusReceiver : BroadcastReceiver() {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
                 if (confirm == null) {
-                    ApkInstallerChannel.reportFailure("Install needs confirmation but none was provided")
+                    ApkInstallerChannel.reportFailure(InstallFailurePayload.missingConfirmation())
                     return
                 }
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -33,7 +33,7 @@ class InstallStatusReceiver : BroadcastReceiver() {
             }
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                ApkInstallerChannel.reportFailure(message ?: "Install failed (status $status)")
+                ApkInstallerChannel.reportFailure(InstallFailurePayload.fromSessionResult(status, message))
             }
         }
     }

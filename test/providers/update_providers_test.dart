@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:epud_image_extractor/models/app_release.dart';
 import 'package:epud_image_extractor/models/book_model.dart';
 import 'package:epud_image_extractor/models/extraction_result.dart';
+import 'package:epud_image_extractor/models/install_failure.dart';
 import 'package:epud_image_extractor/models/update_state.dart';
 import 'package:epud_image_extractor/providers/epub_providers.dart';
 import 'package:epud_image_extractor/providers/update_providers.dart';
@@ -67,12 +68,13 @@ class _FakeInstaller implements ApkInstaller {
   bool canInstall = true;
   Object? installError;
   final calls = <String>[];
-  final _failures = StreamController<String>.broadcast();
+  final _failures = StreamController<InstallFailure>.broadcast();
 
-  void emitFailure(String message) => _failures.add(message);
+  void emitFailure(int? status, String? message) =>
+      _failures.add(InstallFailure.fromStatus(status, message));
 
   @override
-  Stream<String> get installFailures => _failures.stream;
+  Stream<InstallFailure> get installFailures => _failures.stream;
 
   @override
   Future<String?> installedVersionName() async {
@@ -351,7 +353,7 @@ void main() {
     });
 
     test(
-      'an install PlatformException becomes .failure and is remembered',
+      'an install PlatformException is offered again on the next launch',
       () async {
         await makeAvailable();
         installer.installError = PlatformException(
@@ -362,35 +364,59 @@ void main() {
         await notifier().accept();
 
         expect(state().status, UpdateStatus.failure);
-        expect(state().message, contains('session broke'));
+        expect(state().message, '安裝沒有完成，下次開啟 App 會再詢問');
         final prefs = await SharedPreferences.getInstance();
-        expect(prefs.getString('update.failedVersion'), '1.2.0');
+        expect(prefs.getString('update.failedVersion'), isNull);
       },
     );
   });
 
   group('install failures from the platform', () {
-    test('become .failure and store the version', () async {
+    test('CONFLICT becomes .failure and stores the version', () async {
       await makeAvailable();
       await notifier().accept();
 
-      installer.emitFailure('INSTALL_FAILED_USER_RESTRICTED');
+      installer.emitFailure(5, 'INSTALL_FAILED_UPDATE_INCOMPATIBLE');
       await pumpEventQueue();
 
       expect(state().status, UpdateStatus.failure);
-      expect(state().message, contains('INSTALL_FAILED_USER_RESTRICTED'));
+      expect(state().message, '安裝更新失敗：INSTALL_FAILED_UPDATE_INCOMPATIBLE');
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('update.failedVersion'), '1.2.0');
     });
 
-    test('the stored version is skipped on the next check', () async {
+    test('a stored version is skipped on the next check', () async {
       await makeAvailable();
       await notifier().accept();
-      installer.emitFailure('declined');
+      installer.emitFailure(7, 'incompatible');
       await pumpEventQueue();
 
       await notifier().checkForUpdate();
       expect(state().status, isNot(UpdateStatus.available));
+    });
+
+    test('ABORTED becomes .failure and stores nothing', () async {
+      await makeAvailable();
+      await notifier().accept();
+
+      installer.emitFailure(3, 'Install not allowed');
+      await pumpEventQueue();
+
+      expect(state().status, UpdateStatus.failure);
+      expect(state().message, '安裝沒有完成，下次開啟 App 會再詢問');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('update.failedVersion'), isNull);
+    });
+
+    test('after ABORTED the same version is offered again', () async {
+      await makeAvailable();
+      await notifier().accept();
+      installer.emitFailure(3, 'Install not allowed');
+      await pumpEventQueue();
+
+      await notifier().checkForUpdate();
+      expect(state().status, UpdateStatus.available);
+      expect(state().release?.version, '1.2.0');
     });
   });
 

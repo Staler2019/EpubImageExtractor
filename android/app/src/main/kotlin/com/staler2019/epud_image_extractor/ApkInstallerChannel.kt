@@ -39,11 +39,11 @@ class ApkInstallerChannel(
         @Volatile
         private var current: ApkInstallerChannel? = null
 
-        /** Forwards an install failure to Dart (from [InstallStatusReceiver]). */
-        fun reportFailure(message: String) {
+        /** Forwards an [InstallFailurePayload] to Dart (from [InstallStatusReceiver]). */
+        fun reportFailure(payload: Map<String, Any?>) {
             val channel = current?.channel ?: return
             Handler(Looper.getMainLooper()).post {
-                channel.invokeMethod("installFailed", message)
+                channel.invokeMethod("installFailed", payload)
             }
         }
 
@@ -110,7 +110,10 @@ class ApkInstallerChannel(
             val failure = try {
                 commitSession(context)
             } catch (e: Exception) {
-                "Install failed: ${e.message ?: e.javaClass.simpleName}"
+                InstallFailurePayload.of(
+                    PackageInstaller.STATUS_FAILURE,
+                    "Install failed: ${e.message ?: e.javaClass.simpleName}",
+                )
             }
             mainHandler.post {
                 if (failure != null) channel.invokeMethod("installFailed", failure)
@@ -119,12 +122,12 @@ class ApkInstallerChannel(
         }.start()
     }
 
-    /** Returns a failure message, or null once the session is committed. */
-    private fun commitSession(context: Context): String? {
+    /** Returns an [InstallFailurePayload], or null once the session is committed. */
+    private fun commitSession(context: Context): Map<String, Any?>? {
         val updatesDir = File(context.cacheDir, "updates").canonicalFile
         val apk = File(updatesDir, "update.apk").canonicalFile
         if (apk.parentFile != updatesDir || !apk.isFile) {
-            return "Update file is missing"
+            return InstallFailurePayload.of(PackageInstaller.STATUS_FAILURE, "Update file is missing")
         }
 
         val pm = context.packageManager
@@ -133,12 +136,18 @@ class ApkInstallerChannel(
         } else {
             @Suppress("DEPRECATION")
             pm.getPackageArchiveInfo(apk.path, 0)
-        } ?: return "Update file is not a valid APK"
+        } ?: return InstallFailurePayload.of(
+            PackageInstaller.STATUS_FAILURE_INVALID,
+            "Update file is not a valid APK",
+        )
         if (archive.packageName != context.packageName) {
-            return "Update is for another app"
+            return InstallFailurePayload.of(PackageInstaller.STATUS_FAILURE_INVALID, "Update is for another app")
         }
         if (versionCodeOf(archive) <= versionCodeOf(installedPackageInfo(context))) {
-            return "Update is not newer than the installed version"
+            return InstallFailurePayload.of(
+                PackageInstaller.STATUS_FAILURE_INVALID,
+                "Update is not newer than the installed version",
+            )
         }
 
         val installer = pm.packageInstaller
